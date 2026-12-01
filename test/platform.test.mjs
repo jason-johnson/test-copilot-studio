@@ -40,7 +40,8 @@ function fixture(t, options = {}) {
     destroy: async () => calls.push(['destroy']),
   };
   const data = { environments: [], connectors: [], authTenant: state.tenant, version: '2.14.1',
-    downloaded: properties(), failCreate: false, failImport: false, refuseDelete: false };
+    downloaded: properties(), failCreate: false, failImport: false, refuseDelete: false,
+    emptyEnvironmentOutput: '' };
   const execute = (command, args, settings = {}) => {
     calls.push([command, ...args]);
     const arg = flag => args[args.indexOf(flag) + 1];
@@ -48,7 +49,7 @@ function fixture(t, options = {}) {
     if (!args.length) return `Microsoft PowerPlatform CLI\nVersion: ${data.version}`;
     if (args[0] === 'auth') return args[1] === 'who' ? `Tenant Id: ${data.authTenant}\n` : '';
     if (args[0] === 'admin') {
-      if (args[1] === 'list') return data.environments;
+      if (args[1] === 'list') return data.environments.length ? JSON.stringify(data.environments) : data.emptyEnvironmentOutput;
       if (args[1] === 'create') {
         data.environments.push({ EnvironmentId: environmentId, DisplayName: arg('--name'),
           EnvironmentUrl: 'https://demoonly.crm.dynamics.com/', OrganizationId: connectorId, Type: 'Sandbox' });
@@ -79,7 +80,7 @@ function fixture(t, options = {}) {
         writeJson(join(arg('--outputDirectory'), 'apiProperties.json'), properties());
         return '';
       }
-      if (args[1] === 'list') return data.connectors;
+      if (args[1] === 'list') return data.connectors.length ? JSON.stringify(data.connectors) : '';
       if (args[1] === 'create') {
         const document = JSON.parse(readFileSync(arg('--api-properties-file')));
         data.connectors.push({ ConnectorId: connectorId, DisplayName: document.properties.displayName });
@@ -128,7 +129,7 @@ test('platform preflight rejects old CLI, wrong PAC tenant, and mismatched saved
   }
 });
 
-test('platform-up creates Dataverse, a CLI-generated agent, and an OBO connector; reports first-time setup explicitly', t => {
+test('platform-up handles native empty PAC lists, creates the demo once, and reports first-time setup explicitly', t => {
   const f = fixture(t);
   assert.equal(f.platform.up(), false);
   const saved = f.saved();
@@ -143,6 +144,19 @@ test('platform-up creates Dataverse, a CLI-generated agent, and an OBO connector
   assert.equal(f.calls.filter(call => call[1] === 'admin' && call[2] === 'create').length, 1);
   assert.equal(f.calls.filter(call => call[1] === 'solution' && call[2] === 'import').length, 1);
   assert.equal(f.calls.filter(call => call[1] === 'connector' && call[2] === 'create').length, 1);
+});
+
+test('PAC list parsing accepts explicit empty arrays but rejects unexpected JSON and malformed records before creation', t => {
+  const valid = fixture(t);
+  valid.data.emptyEnvironmentOutput = '[]';
+  assert.equal(valid.platform.up(), false);
+  for (const output of ['null', '{}', '[null]', 'not JSON']) {
+    const f = fixture(t);
+    f.data.emptyEnvironmentOutput = output;
+    assert.throws(() => f.platform.up(), error => error instanceof SyntaxError
+      || /Expected a PAC JSON array|Invalid PAC list record/.test(error.message));
+    assert.ok(!f.calls.some(call => call[1] === 'admin' && call[2] === 'create'));
+  }
 });
 
 test('lost environment-create response is recovered by the persisted unique ownership marker', t => {

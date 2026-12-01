@@ -549,6 +549,12 @@ arguments. Those tests are manual and not automatically passed by `verify`.
 
 ## Troubleshooting
 
+If `platform-up` reports `Expected a PAC JSON array`, update this checkout and
+rerun `platform-up`; no new sign-in or `--retry-create` is needed for this error.
+PAC 2.14.1 emits no JSON for an empty environment list. The script now reports
+that explicitly and proceeds to initial provisioning; unexpected nonempty JSON
+is still rejected. This parsing error occurs before environment creation.
+
 Use the deployment-specific kubeconfig, never the default context:
 
 ```sh

@@ -19,7 +19,7 @@ test it, remove it when finished, and recreate it later from the same repository
 ## Implementation status (2026-12-01)
 
 Implementation is **locally validated and ready for user-run deployment**.
-Azure/GitHub authentication, 34 focused tests, Bicep compilation/lint, OpenAPI,
+Azure/GitHub authentication, 35 focused tests, Bicep compilation/lint, OpenAPI,
 pinned Helm rendering, and Kubernetes/CRD schemas passed (58 valid resources;
 six upstream vendor CRD definitions explicitly skipped). The pinned MCP image
 starts non-root/read-only, rejects missing/invalid tokens, reports HTTPS proxy
@@ -38,6 +38,9 @@ connector, configuration/federation refresh, real solution capture/restore, and
 ownership-checked cleanup. PAC 2.14.1 successfully generated and repeatedly
 packaged a real agent offline and generated its OAuth connector template.
 Authenticated Power Platform provisioning/import/update/delete has not been run.
+The user successfully authenticated PAC; a read-only check confirmed its empty
+environment list emits no JSON. Parsing now accepts that native empty result,
+with regression coverage, while rejecting unexpected nonempty JSON.
 First-time connector managed-identity setup, agent-tool attachment, tenant
 permissions, and per-user sign-in remain explicit gates.
 

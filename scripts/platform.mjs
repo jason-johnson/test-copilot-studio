@@ -46,8 +46,13 @@ export function platformRuntime(options, app, execute = run) {
   const solution = `mcp_${options.name}`;
   const pac = (...args) => execute('pac', args, { stdio: 'inherit' });
   const json = (...args) => {
-    const rows = execute('pac', [...args, '--json'], { json: true });
-    if (!Array.isArray(rows)) throw new Error('Expected a PAC JSON array. Check the installed CLI version.');
+    const output = execute('pac', [...args, '--json']);
+    if (!output.trim()) {
+      console.log(`PAC ${args[0]} ${args[1]} returned no records.`);
+      return [];
+    }
+    const rows = JSON.parse(output);
+    if (!Array.isArray(rows)) throw new Error(`Expected a PAC JSON array from ${args[0]} ${args[1]}. Check the installed CLI version.`);
     return rows.map(fields);
   };
   function tools() {
