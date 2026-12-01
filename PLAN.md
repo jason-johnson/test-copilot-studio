@@ -12,24 +12,77 @@ connector, and user connections there; we do not install Copilot Studio on AKS.
 This is a planning document, not approval to provision resources or grant consent.
 Update checkboxes and record decisions as work proceeds.
 
+The demo is an on-demand sandbox, not an event with a fixed date: deploy it,
+test it, remove it when finished, and recreate it later from the same repository.
+
 ## Decisions and open questions
 
 | Item | Decision / status |
 | --- | --- |
 | Demo | Read-only Azure Storage discovery; two users with different permissions |
-| Infrastructure as code | Bicep for Azure resources; Kubernetes manifests for the workload |
+| Infrastructure as code | Bicep deployed through Azure deployment stacks; Kubernetes manifests for the workload |
 | Hosting | New AKS deployment; Azure MCP container in a pod |
 | Endpoint | Public HTTPS, protected by Microsoft Entra OAuth |
 | Initial channel | Copilot Studio test chat; publishing to another channel is separate scope |
 | Access prerequisites | User reports Azure, Entra, and Copilot Studio prerequisites are available; verify effective permissions in phase 0 |
 | Tenant model | Proposed: one tenant for users, apps, Azure, and Power Platform |
-| Subscription / region | TBD before provisioning; check quota and regional service availability |
+| Subscription / region | Subscription TBD; default to East US 2 (`eastus2`), subject to quota and regional availability |
 | Power Platform environment | TBD; confirm environment permissions, capacity, and DLP policy |
-| DNS / TLS | TBD: hostname, DNS ownership, certificate issuer, renewal, and AKS ingress implementation |
-| Cost / lifetime | TBD: spending ceiling, cluster size, shutdown/deletion date, and resource owner |
+| DNS / TLS | No custom domain or DNS zone; Azure-provided public hostname with automated trusted TLS; validate issuance early |
+| Cost / lifetime | Deploy/test/delete on demand; no fixed demo or deletion date; budget, cluster size, and resource owner TBD |
+| Teardown | Subscription-scoped deployment stack owns dedicated demo resource groups; separate Entra and Power Platform cleanup |
 | Connector credentials | Prefer connector-managed identity/federation if available; otherwise explicitly approve a short-lived client secret |
 | MCP release | TBD: pin a tested OBO-capable image tag and digest; record any preview/beta dependency |
-| Owners / demo date | TBD |
+| Owners / demo date | Owner TBD; no scheduled demo date |
+
+## On-demand deployment and teardown
+
+Use **Azure deployment stacks** (not Azure Deployment Environments or DevTest
+Labs) to manage the Bicep-defined Azure resources as a disposable unit.
+
+- Use a subscription-scoped stack so the template can own the dedicated
+  infrastructure and demo-data resource groups, not just resources within them.
+- Set `--action-on-unmanage deleteAll` and `--deny-settings-mode none`.
+  Deleting the stack should delete its managed resources and resource groups;
+  removing resources from the template can also delete them during an update.
+  Preview/review the affected resources before either operation.
+- Never include shared resource groups or unrelated resources in the stack.
+  Do not retain paid infrastructure by default after teardown.
+- Provide repeatable deploy, verify, and destroy entry points. Destroy must
+  identify the exact subscription/stack and request confirmation before deletion.
+- Keep Entra app setup outside the stack: the Bicep Microsoft Graph provider
+  does not support deployment stacks. Track created object IDs for repeatable
+  setup and explicit cleanup, including recovery from a partial deployment.
+- Track Power Platform objects separately too. Aim for one documented teardown
+  workflow that coordinates these cleanup steps, without claiming that stack
+  deletion removes Entra apps, connectors, user connections, or agents.
+- AKS creates resources indirectly in its node resource group. They are not
+  individually stack-managed; let AKS delete them through its normal lifecycle
+  and verify no orphaned resource group, disks, load balancers, or public IPs remain.
+- Full recreation may change app IDs, AKS OIDC issuer, hostname, certificate,
+  and connector settings. Refresh federation and connector configuration from
+  deployment outputs; document any remaining sign-in/consent steps.
+
+### HTTPS without custom DNS
+
+Use an Azure public-IP DNS label and its Azure-provided FQDN, such as
+`<label>.eastus2.cloudapp.azure.com` (the exact format can vary with Azure DNS
+label-scope settings). No domain purchase, custom DNS records, or Azure DNS
+zone is required.
+
+Provision a Standard static public IP in a stack-owned resource group and
+give the AKS infrastructure identity the narrowly scoped access needed to
+attach it to the selected ingress. Automate a trusted certificate using
+cert-manager / Let's Encrypt HTTP-01 with a compatible, supported ingress.
+Validate this combination early; an Azure hostname does not itself include
+a TLS certificate.
+
+Only the ACME challenge path needs unauthenticated HTTP on port 80. MCP stays
+OAuth-protected over HTTPS on port 443. Test issuance with the CA's staging
+endpoint first, then obtain a production-trusted certificate before connecting
+Copilot Studio. Automate renewal and account for CA rate limits when repeatedly
+destroying/recreating the sandbox; do not work around them with untrusted TLS.
+Hostname reuse after full deletion is not guaranteed.
 
 ## Target architecture
 
@@ -94,7 +147,10 @@ Before completing the full agent experience:
 
 ### Phase 0 - Confirm prerequisites and boundaries
 
-- [ ] Record subscription, tenant, region, resource naming, owner, budget, and cleanup date.
+- [ ] Record subscription, tenant, resource naming, owner, and budget; validate
+  East US 2 quota/availability. Keep region parameterized for an explicitly agreed fallback.
+- [ ] Confirm subscription-scope deployment-stack permissions and permissions
+  to create/delete the dedicated resource groups; agree the on-demand teardown workflow.
 - [ ] Confirm Azure resource-creation permissions and permission to assign demo RBAC roles.
 - [ ] Confirm Entra app-registration permissions and an administrator available
   to review/grant the required delegated consent. Subscription Owner alone does
@@ -103,8 +159,8 @@ Before completing the full agent experience:
   custom-connector permissions, DLP policy, and availability of MCP tooling.
 - [ ] Confirm both demo users can access the environment and test chat, without
   relying on shared maker credentials or production accounts.
-- [ ] Choose DNS/TLS and a currently supported AKS ingress implementation.
-  Do not assume a public IP alone provides a trusted HTTPS endpoint.
+- [ ] Validate an Azure-provided public-IP hostname with automated HTTP-01 TLS
+  issuance and a currently supported AKS ingress. No custom domain or DNS zone.
 - [ ] Confirm local tooling: Azure CLI/Bicep, kubectl, and the selected manifest
   deployment tooling. Add Power Platform tooling only if needed for export/import.
 
@@ -142,12 +198,15 @@ the workload configuration depends on phase 1.
 
 - [ ] Create parameterized Bicep for the demo resource group, AKS, networking,
   required identities, public endpoint resources, and monitoring.
+- [ ] Deploy through a subscription-scoped deployment stack that owns all
+  dedicated demo resource groups, using `deleteAll` and no deny settings.
+  Include repeatable deployment/update and confirmed teardown commands.
 - [ ] Enable AKS OIDC issuer and workload identity; configure namespace,
   service account, federation, annotations, and pod labels as required by the
   validated credential chain.
-- [ ] Automate Entra application/service-principal setup with supported
-  Bicep Microsoft Graph tooling or explicit, repeatable CLI steps. Document
-  admin-consent and generated callback-URI steps that remain manual.
+- [ ] Automate Entra application/service-principal setup separately from the
+  stack using repeatable CLI steps or a separate supported Graph deployment.
+  Record owned object IDs; document consent and callback-URI steps that remain manual.
 - [ ] Add Kubernetes Deployment, ClusterIP Service, ingress/gateway routing,
   and non-secret configuration. Start with one replica; verify MCP session
   requirements before adding replicas.
@@ -156,8 +215,9 @@ the workload configuration depends on phase 1.
   ACR is required unless policy or a proven technical constraint demands it.
 - [ ] Configure CPU/memory requests and limits, supported health probes,
   non-root execution where supported, and no unnecessary privileged access.
-- [ ] Configure trusted TLS and renewal, appropriate streaming/timeouts, and
-  forwarding of required MCP headers and HTTP methods.
+- [ ] Configure the stack-owned static public IP, Azure DNS label, automated
+  trusted TLS issuance/renewal, appropriate streaming/timeouts, and forwarding
+  of required MCP headers and HTTP methods. Expose HTTP only as needed for ACME.
 - [ ] Validate external HTTPS URLs in OAuth metadata. Review proxy trust and
   forwarded-header settings explicitly; do not copy the Container Apps
   `DANGEROUSLY_*` settings without assessing the AKS network boundary.
@@ -169,6 +229,8 @@ the workload configuration depends on phase 1.
 - [ ] Enable useful pod/ingress logs and Entra sign-in diagnostics without
   recording access tokens, authorization headers, secrets, or sensitive tool output.
 - [ ] Capture non-secret deployment outputs and verify rerunning deployment is safe.
+- [ ] Provide deploy/verify/destroy entry points, defaulting to `eastus2`;
+  record partial-deployment state so cleanup does not depend on complete success.
 
 **Exit:** reproducible AKS deployment, healthy pod, trusted HTTPS endpoint, and
 working OBO with no app-only fallback or demo-data RBAC granted to the MCP identity.
@@ -239,6 +301,9 @@ Depends on phase 4.
   and Azure diagnostic logs where supported.
 - [ ] Rehearse switching users, renewed sign-in/connection use, pod restart,
   and recovery from consent/RBAC propagation issues.
+- [ ] Exercise the full deploy -> test -> destroy -> redeploy -> test cycle,
+  refreshing federation, certificates, connector endpoints, and user connections
+  as needed. Verify teardown leaves no demo-owned billable Azure resources.
 - [ ] Write the demo runbook: prerequisites, exact prompts/tool calls, expected
   outputs, recovery steps, and teardown. Keep live tokens/secrets out of evidence.
 
@@ -257,6 +322,8 @@ Depends on phase 4.
 | Identity isolation | Independent connections preserve user identity; neither inherits maker or managed-identity permissions |
 | Failure visibility | Consent, authentication, and authorization errors are distinguishable; no success-shaped fallback |
 | Repeatability | Documented deployment and restart preserve the tested behavior |
+| On-demand lifecycle | Stack-backed deploy, complete teardown, and fresh redeploy pass the same two-user OBO tests |
+| No custom DNS | Copilot Studio connects over trusted HTTPS using only the Azure-provided public hostname |
 
 A conversational answer alone does not pass: confirm the actual tool call,
 downstream result, and relevant identity evidence.
@@ -265,7 +332,10 @@ downstream result, and relevant identity evidence.
 
 Create these during implementation, not as part of this planning-only change:
 
-- Bicep infrastructure and non-secret parameter examples.
+- Stack-backed Bicep infrastructure and non-secret parameter examples, defaulting
+  to East US 2.
+- Deploy/verify/destroy entry points with explicit ownership tracking and
+  partial-deployment recovery.
 - Kubernetes workload/service/ingress configuration.
 - Repeatable Entra setup steps and a consent checklist.
 - Connector OpenAPI plus redacted configuration/export instructions.
@@ -279,10 +349,15 @@ Create these during implementation, not as part of this planning-only change:
 - [ ] Revoke/delete connector credentials, federated credentials, delegated
   grants, app registrations, and service principals created for this demo.
 - [ ] Remove demo RBAC assignments and synthetic Storage resources.
-- [ ] Delete dedicated AKS/Azure resources, including relevant node resource
-  group resources, public IPs, disks, monitoring, and identities through the
-  supported teardown process. Preserve shared resources.
-- [ ] Remove demo DNS records/certificates and check for ongoing Azure or
+- [ ] Delete the subscription-scoped deployment stack using
+  `az stack sub delete --name <demo-stack-name> --subscription <subscription-id>
+  --action-on-unmanage deleteAll`, after reviewing its managed resources and
+  confirming the exact target. Preserve shared resources.
+- [ ] Verify AKS teardown removed its node resource group and indirectly
+  created resources. Explicitly check for residual public IPs, disks, monitoring,
+  identities, and partially created resources outside stack ownership.
+- [ ] Confirm the public-IP DNS label and cluster-held certificates were removed;
+  there are no custom DNS records or zones to clean up. Check ongoing Azure or
   Power Platform charges.
 
 Deleting an Azure resource group does not remove Entra or Power Platform objects.
@@ -297,7 +372,9 @@ Deleting an Azure resource group does not remove Entra or Power Platform objects
 | Managed identity accidentally becomes the data-access identity | No demo-data roles for the MCP identity; require two-user denial tests |
 | User permissions look identical due to inheritance | Verify effective RBAC and direct API behavior before agent testing |
 | Proxy breaks OAuth metadata or streaming | Validate external scheme/host, header handling, methods, and timeout behavior |
-| Cost or quota blocks AKS | Agree budget and SKU/region first; set a cleanup date |
+| Cost or quota blocks AKS | Validate East US 2 quota and budget; destroy the sandbox when finished testing |
+| Azure-hostname certificate issuance fails or is rate-limited | Validate HTTP-01 early, use CA staging while iterating, and surface issuance failures |
+| Teardown leaves objects outside stack ownership | Track Entra/Power Platform IDs, AKS-generated resources, and partial-deployment outputs; verify full lifecycle |
 
 ## Official references
 
@@ -317,3 +394,13 @@ Reviewed 2026-12-01; recheck release-specific details during implementation.
    - Pod identity/federation foundations; workload identity alone does not establish OBO.
 6. [Azure MCP delegated API permission reference](https://github.com/microsoft/mcp/blob/main/servers/Azure.Mcp.Server/azd-templates/api-permissions.md)
    - Check selected tools for delegated API support before expanding scope.
+7. [Bicep deployment stacks](https://learn.microsoft.com/azure/azure-resource-manager/bicep/deployment-stacks)
+   and [known limitations](https://learn.microsoft.com/azure/azure-resource-manager/bicep/deployment-stacks-known-issues)
+   - Subscription scope, resource-group lifecycle, delete behavior, implicit
+     resource limitations, and lack of Microsoft Graph provider support.
+8. [AKS static public IP configuration](https://learn.microsoft.com/azure/aks/static-ip)
+   - Public IP attachment and infrastructure identity permissions.
+9. [Let's Encrypt certificates with AKS/Application Gateway](https://learn.microsoft.com/azure/application-gateway/ingress-controller-letsencrypt-certificate-application-gateway)
+   - Demonstrates HTTP-01 certificates with an Azure-provided hostname.
+     This establishes the hostname/certificate approach, not a requirement to
+     use Application Gateway or the example's older component versions.
