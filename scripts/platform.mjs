@@ -191,7 +191,7 @@ export function platformRuntime(options, app, execute = run) {
       pp.macroRegion = macroRegion;
       pp.createPending = true;
       save();
-      pac('admin', 'create', '--name', displayName(), '--type', 'Sandbox', '--region', pp.region,
+      pac('admin', 'create', '--name', displayName(), '--type', 'Sandbox',
         '--macro-region', pp.macroRegion,
         '--currency', 'USD', '--language', 'English', '--domain', `${state.name}mcp${pp.key.slice(0, 8)}`);
       env = environment();

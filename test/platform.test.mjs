@@ -51,6 +51,8 @@ function fixture(t, options = {}) {
     if (args[0] === 'admin') {
       if (args[1] === 'list') return data.environments.length ? JSON.stringify(data.environments) : data.emptyEnvironmentOutput;
       if (args[1] === 'create') {
+        assert.ok(!(args.includes('--region') && args.includes('--macro-region')),
+          'PAC rejects simultaneous --region and --macro-region');
         data.environments.push({ EnvironmentId: environmentId, DisplayName: arg('--name'),
           EnvironmentUrl: 'https://demoonly.crm.dynamics.com/', OrganizationId: connectorId, Type: 'Sandbox' });
         if (data.failCreate) throw new Error('Provisioning response lost');
@@ -138,7 +140,7 @@ test('platform-up handles native empty PAC lists, creates the demo once, and rep
   assert.equal(saved.platform.connectorId, connectorId);
   const creation = f.calls.find(call => call[1] === 'admin' && call[2] === 'create');
   assert.ok(creation.includes('Sandbox'));
-  assert.ok(creation.includes('unitedstates'));
+  assert.ok(!creation.includes('--region'));
   assert.equal(creation[creation.indexOf('--macro-region') + 1], 'north-america');
   assert.equal(saved.platform.macroRegion, 'north-america');
   assert.ok(!f.calls.some(call => call.includes('--clientSecret') || call[1] === 'federation'));
@@ -154,6 +156,7 @@ test('a confirmed retry augments legacy US state with a valid macro-region witho
     region: 'unitedstates', createPending: true };
   assert.equal(f.platform.up(), false);
   const creation = f.calls.find(call => call[1] === 'admin' && call[2] === 'create');
+  assert.ok(!creation.includes('--region'));
   assert.equal(creation[creation.indexOf('--macro-region') + 1], 'north-america');
   assert.ok(creation.includes(`demo-mcp-demo-${key}`));
   assert.equal(f.saved().platform.key, key);
@@ -165,7 +168,7 @@ test('macro-region overrides are forwarded, validated before provisioning, and c
   const valid = fixture(t, { 'platform-region': 'europe', 'platform-macro-region': 'europe-uk' });
   assert.equal(valid.platform.up(), false);
   const creation = valid.calls.find(call => call[1] === 'admin' && call[2] === 'create');
-  assert.equal(creation[creation.indexOf('--region') + 1], 'europe');
+  assert.ok(!creation.includes('--region'));
   assert.equal(creation[creation.indexOf('--macro-region') + 1], 'europe-uk');
   for (const options of [{ 'platform-macro-region': 'unitedstates' }, { 'platform-region': 'europe' }]) {
     const invalid = fixture(t, options);

@@ -27,7 +27,7 @@ This is not evidence of a successful deployed OBO flow.
     genuine-export orchestration/cold restore, partial-environment cleanup,
     failed deletion, combined-workflow ordering/retention, native empty lists,
     rejection of unexpected JSON or malformed records before creation,
-    explicit macro-region forwarding, and safe retries of legacy saved state.
+    exclusive macro-region forwarding, and safe retries of legacy saved state.
   - Script syntax and connector OpenAPI validation.
   - Bicep CLI 0.49.2 compilation and lint without diagnostics.
   - Rendering of pinned Traefik 43.0.0 and cert-manager v1.21.3 charts.
@@ -111,8 +111,10 @@ Versions and immutable image/schema references are in
   `pac admin create help` confirms separate `--region` and `--macro-region`
   options. Read-only `environment-management get-supported-locations --json`
   reports `locationSelectionMode: MacroRegion` and supports `north-america`
-  (US or Canada). Creation now explicitly passes this macro-region, including
-  on confirmed retries using legacy saved state. Provisioning was not rerun
+  (US or Canada). The first correction incorrectly supplied both flags, which
+  PAC rejects as mutually exclusive. Creation now passes only `--macro-region`,
+  including on confirmed retries using legacy saved state; tests enforce this
+  native CLI constraint before simulated provisioning. Provisioning was not rerun
   by the assistant. Inherited command failures now reference terminal output
   rather than printing a misleading `null` diagnostic.
 

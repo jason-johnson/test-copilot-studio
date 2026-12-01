@@ -18,8 +18,9 @@ Deploy: --location eastus2 --email <contact> [--user-a <object-id> --user-b <obj
 Workload: --production (otherwise use untrusted ACME staging first)
 Connector: --redirect-uri <https-uri> --issuer <https-issuer> --subject <value> --audience <value>
 Destroy: --confirm <exact-demo-name> (review stack resources and .demo/<name>/state.json first)
-Platform: --platform-region unitedstates [--solution-file <real-export.zip> --settings-file <settings.json>]
-          --platform-macro-region north-america (US or Canada in MacroRegion mode)
+Platform: --platform-macro-region north-america (US or Canada in MacroRegion mode)
+          [--solution-file <real-export.zip> --settings-file <settings.json>]
+          --platform-region is retained for legacy state compatibility, not sent to PAC
           platform-login [--device-code]; platform-up [--retry-create after inspection]
           platform-link uses the same federation flags as connector
           down --keep-platform keeps Dataverse/agent/connector for the next Azure rebuild
