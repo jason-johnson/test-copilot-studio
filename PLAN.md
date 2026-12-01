@@ -16,6 +16,27 @@ as work proceeds; never mark cloud acceptance tests complete based on local chec
 The demo is an on-demand sandbox, not an event with a fixed date: deploy it,
 test it, remove it when finished, and recreate it later from the same repository.
 
+## Implementation status (2026-12-01)
+
+Implementation has started but is **not deployment-ready**. Azure/GitHub
+authentication, Bicep compilation/lint, OpenAPI validation, and 11 focused tests
+passed. The local MCP startup smoke test failed; further container validation
+and a patched dependency update were blocked by tool permissions.
+
+See [validation evidence and resume checklist](docs/VALIDATION.md) and the
+[operator runbook](docs/RUNBOOK.md). No Azure, Entra, Power Platform, or live
+Kubernetes deployment/consent/cleanup actions were executed.
+
+- [x] Verify usable Azure CLI and GitHub authentication without exposing tokens.
+- [x] Implement subscription-stack Bicep, synthetic Storage fixtures, and optional existing-user RBAC.
+- [x] Implement direct assertion-file federation, ownership tracking, and deploy/verify/destroy entry points.
+- [x] Add Kubernetes, ingress/TLS, connector artifacts, and operator instructions.
+- [x] Pass isolated lifecycle/safety tests, Bicep compilation/lint, and OpenAPI validation.
+- [ ] Resolve dependency-update permission blocker and update the lockfile.
+- [ ] Diagnose/fix local MCP container startup and pass smoke checks.
+- [ ] Obtain permission for and pass Helm rendering and Kubernetes/CRD schema checks.
+- [ ] Complete local handoff and optionally commit/push verified changes.
+
 ## Autopilot handoff: authority and completion criteria
 
 - Implement infrastructure, configuration, scripts, focused tests, and operator
@@ -67,8 +88,8 @@ environment during setup; its ID is not a blocker for local implementation.
 | DNS / TLS | No custom domain or DNS zone; Azure-provided public hostname with automated trusted TLS; validate issuance early |
 | Cost / lifetime | Deploy/test/delete on demand; no fixed demo/deletion date or budget prerequisite; use a minimal cluster |
 | Teardown | Subscription-scoped deployment stack owns dedicated demo resource groups; separate Entra and Power Platform cleanup |
-| Connector credentials | Secretless managed identity/federation preferred; secrets are a discussion-only fallback, not approved for implementation |
-| MCP release | Preview/beta acceptable; select and pin an OBO-capable image tag/digest; cloud verification remains user-run |
+| Connector credentials | Managed-identity federation implemented as user-run setup; secrets remain a discussion-only fallback |
+| MCP release | `4.0.0-beta.11` pinned by digest in `config/versions.json`; local startup and cloud OBO remain unverified |
 | Certificate contact | User-supplied contact email is available; accept it as a runtime parameter rather than hardcoding personal contact details |
 | Demo accounts | Use existing tenant accounts; do not create special demo users or modify their existing roles |
 | Owners / demo date | Owner TBD; no scheduled demo date |
@@ -158,8 +179,11 @@ incoming token and uses it as the user assertion for the downstream exchange.
    have infrastructure duties only, separate from the MCP server credential.
 
 The official OBO sample uses a user-assigned managed identity as a federated
-credential for the server app. Moving that pattern to AKS requires proving the
-complete credential chain. Enabling AKS workload identity alone is not OBO.
+credential for the server app. This implementation instead uses direct AKS
+service-account federation on the server app and Identity.Web's
+`SignedAssertionFilePath` credential. This avoids dependence on a VM-style
+managed-identity endpoint. Enabling AKS workload identity alone is not OBO;
+the complete deployed exchange remains a user-run proof.
 
 ## Key feasibility gate
 
