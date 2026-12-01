@@ -102,7 +102,7 @@ function fixture(t, options = {}) {
   return { app, state, calls, saved, data,
     platform: platformRuntime({ name: 'demo', ...options }, app, execute),
     existing() {
-      state.platform = { owner: state.owner, tenant: state.tenant, key, region: 'unitedstates',
+      state.platform = { owner: state.owner, tenant: state.tenant, key, region: 'unitedstates', macroRegion: 'north-america',
         environmentId, url: 'https://demoonly.crm.dynamics.com', agentEnvironmentId: environmentId,
         connectorId, federation: { ...federation, environmentId } };
       data.environments = [{ EnvironmentId: environmentId, DisplayName: `demo-mcp-demo-${key}`,
@@ -139,11 +139,44 @@ test('platform-up handles native empty PAC lists, creates the demo once, and rep
   const creation = f.calls.find(call => call[1] === 'admin' && call[2] === 'create');
   assert.ok(creation.includes('Sandbox'));
   assert.ok(creation.includes('unitedstates'));
+  assert.equal(creation[creation.indexOf('--macro-region') + 1], 'north-america');
+  assert.equal(saved.platform.macroRegion, 'north-america');
   assert.ok(!f.calls.some(call => call.includes('--clientSecret') || call[1] === 'federation'));
   f.platform.up();
   assert.equal(f.calls.filter(call => call[1] === 'admin' && call[2] === 'create').length, 1);
   assert.equal(f.calls.filter(call => call[1] === 'solution' && call[2] === 'import').length, 1);
   assert.equal(f.calls.filter(call => call[1] === 'connector' && call[2] === 'create').length, 1);
+});
+
+test('a confirmed retry augments legacy US state with a valid macro-region without losing its ownership marker', t => {
+  const f = fixture(t, { 'retry-create': true });
+  f.state.platform = { owner: f.state.owner, tenant: f.state.tenant, key,
+    region: 'unitedstates', createPending: true };
+  assert.equal(f.platform.up(), false);
+  const creation = f.calls.find(call => call[1] === 'admin' && call[2] === 'create');
+  assert.equal(creation[creation.indexOf('--macro-region') + 1], 'north-america');
+  assert.ok(creation.includes(`demo-mcp-demo-${key}`));
+  assert.equal(f.saved().platform.key, key);
+  assert.equal(f.saved().platform.macroRegion, 'north-america');
+  assert.equal(f.saved().platform.createPending, false);
+});
+
+test('macro-region overrides are forwarded, validated before provisioning, and cannot move saved deployments', t => {
+  const valid = fixture(t, { 'platform-region': 'europe', 'platform-macro-region': 'europe-uk' });
+  assert.equal(valid.platform.up(), false);
+  const creation = valid.calls.find(call => call[1] === 'admin' && call[2] === 'create');
+  assert.equal(creation[creation.indexOf('--region') + 1], 'europe');
+  assert.equal(creation[creation.indexOf('--macro-region') + 1], 'europe-uk');
+  for (const options of [{ 'platform-macro-region': 'unitedstates' }, { 'platform-region': 'europe' }]) {
+    const invalid = fixture(t, options);
+    assert.throws(() => invalid.platform.up(), /Specify --platform-macro-region/);
+    assert.ok(!invalid.calls.some(call => call[1] === 'admin' && call[2] === 'create'));
+    assert.equal(invalid.saved().platform.createPending, undefined);
+  }
+  const moved = fixture(t, { 'platform-macro-region': 'the-americas' });
+  moved.existing();
+  assert.throws(() => moved.platform.up(), /macro-region differs/);
+  assert.ok(!moved.calls.some(call => call[1] === 'admin'));
 });
 
 test('PAC list parsing accepts explicit empty arrays but rejects unexpected JSON and malformed records before creation', t => {

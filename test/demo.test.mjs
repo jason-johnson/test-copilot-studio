@@ -18,6 +18,8 @@ test('command runner supports inherited output and captures stderr diagnostics w
   assert.equal(run(process.execPath, ['-e', 'process.stderr.write("startup failure")'], { combinedOutput: true }), 'startup failure');
   assert.equal(run(process.execPath, ['-e', ''], { json: true }), null);
   assert.throws(() => run(process.execPath, ['-e', 'process.exit(2)']), /failed \(2\)/);
+  assert.throws(() => run(process.execPath, ['-e', 'process.exit(3)'], { stdio: 'inherit' }),
+    /failed \(3\); no captured output/);
   assert.throws(() => run('copilot-mcp-nonexistent-tool', []), /not found on PATH/);
 });
 

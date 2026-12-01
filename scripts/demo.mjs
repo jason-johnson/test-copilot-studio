@@ -19,6 +19,7 @@ Workload: --production (otherwise use untrusted ACME staging first)
 Connector: --redirect-uri <https-uri> --issuer <https-issuer> --subject <value> --audience <value>
 Destroy: --confirm <exact-demo-name> (review stack resources and .demo/<name>/state.json first)
 Platform: --platform-region unitedstates [--solution-file <real-export.zip> --settings-file <settings.json>]
+          --platform-macro-region north-america (US or Canada in MacroRegion mode)
           platform-login [--device-code]; platform-up [--retry-create after inspection]
           platform-link uses the same federation flags as connector
           down --keep-platform keeps Dataverse/agent/connector for the next Azure rebuild
@@ -30,7 +31,7 @@ Use az login and az account set to select the deployment tenant first.
 try {
   const strings = ['name', 'subscription', 'tenant', 'location', 'email', 'user-a', 'user-b',
     'vm-size', 'nodes', 'redirect-uri', 'issuer', 'subject', 'audience', 'confirm',
-    'platform-region', 'solution-file', 'settings-file'];
+    'platform-region', 'platform-macro-region', 'solution-file', 'settings-file'];
   const parsed = parseArgs({
     allowPositionals: true, strict: true,
     options: {

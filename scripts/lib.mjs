@@ -26,7 +26,9 @@ export function run(command, args, { json = false, combinedOutput = false, ...op
   }
   if (result.error) throw new Error(`${command}: ${result.error.message}`, { cause: result.error });
   if (result.status !== 0) {
-    throw new Error(`${command} failed (${result.status}):\n${result.stderr || result.stdout}`);
+    const diagnostics = result.stderr || result.stdout;
+    throw new Error(`${command} failed (${result.status})${diagnostics
+      ? `:\n${diagnostics}` : '; no captured output. See terminal output for inherited commands.'}`);
   }
   if (json && result.stdout === null) throw new Error(`${command}: JSON output requires captured stdout.`);
   // Graph PATCH/DELETE and several Azure commands legitimately have no response body.

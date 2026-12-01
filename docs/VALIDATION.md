@@ -15,18 +15,19 @@ This is not evidence of a successful deployed OBO flow.
   reported **zero vulnerabilities**. A separate public npm audit request failed
   its TLS handshake; TLS verification was not disabled.
 - `npm run validate` passed, including the Power Platform lifecycle additions;
-  `npm run validate:static` was rerun after the empty-list parsing fix:
-  - **35 isolated Node tests**, including lifecycle failure propagation,
+  `npm run validate:static` was rerun after the empty-list and macro-region fixes:
+  - **37 isolated Node tests**, including lifecycle failure propagation,
     ownership/target guards, app reconciliation, partial-state recovery,
     successful mocked deployment, destructive-update confirmation, residual
     resource cleanup guards, VM-size/node-count selection, OAuth metadata, and
     staging-certificate promotion, and fail-fast local CLI prerequisite checks.
-    Sixteen Power Platform tests cover tenant/version/ownership guards,
+    Eighteen Power Platform tests cover tenant/version/ownership guards,
     idempotent provisioning, uncertain-create recovery, failed imports, safe
     property updates, secret rejection, environment-specific federation,
     genuine-export orchestration/cold restore, partial-environment cleanup,
     failed deletion, combined-workflow ordering/retention, native empty lists,
-    and rejection of unexpected JSON or malformed records before creation.
+    rejection of unexpected JSON or malformed records before creation,
+    explicit macro-region forwarding, and safe retries of legacy saved state.
   - Script syntax and connector OpenAPI validation.
   - Bicep CLI 0.49.2 compilation and lint without diagnostics.
   - Rendering of pinned Traefik 43.0.0 and cert-manager v1.21.3 charts.
@@ -106,6 +107,14 @@ Versions and immutable image/schema references are in
   exit code 0 with empty stdout/stderr, not `[]`. The parser now handles this
   native empty-list result explicitly. Regression fixtures reflect actual raw
   PAC output and still reject nonempty `null`, objects, and malformed records.
+- A user-run create then rejected `unitedstates` as a macro-region. Native
+  `pac admin create help` confirms separate `--region` and `--macro-region`
+  options. Read-only `environment-management get-supported-locations --json`
+  reports `locationSelectionMode: MacroRegion` and supports `north-america`
+  (US or Canada). Creation now explicitly passes this macro-region, including
+  on confirmed retries using legacy saved state. Provisioning was not rerun
+  by the assistant. Inherited command failures now reference terminal output
+  rather than printing a misleading `null` diagnostic.
 
 Ephemeral ASP.NET DataProtection-key warnings are expected for the disposable
 read-only-home configuration. Persistent keys and multi-replica session behavior

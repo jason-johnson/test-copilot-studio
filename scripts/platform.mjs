@@ -5,6 +5,7 @@ import { load } from 'js-yaml';
 import { render, run, versions, writeJson } from './lib.mjs';
 
 const uuid = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
+const macroRegions = ['asia-pacific', 'emea', 'eu-efta', 'europe-uk', 'north-america', 'the-americas'];
 const instructions = 'Use Azure MCP only for read-only Storage questions in explicit user-supplied scopes. '
   + 'Respect the signed-in user permissions, report actual authorization failures, and never invent tool results.';
 
@@ -98,6 +99,10 @@ export function platformRuntime(options, app, execute = run) {
     if (options['platform-region'] && options['platform-region'] !== state.platform.region) {
       throw new Error('Power Platform region differs from saved state; do not move an existing demo implicitly.');
     }
+    if (options['platform-macro-region'] && state.platform.macroRegion
+      && options['platform-macro-region'] !== state.platform.macroRegion) {
+      throw new Error('Power Platform macro-region differs from saved state; do not move an existing demo implicitly.');
+    }
     return state.platform;
   }
   function displayName() { return `${state.name}-mcp-demo-${settings().key}`; }
@@ -178,9 +183,16 @@ export function platformRuntime(options, app, execute = run) {
       if (pp.createPending && !options['retry-create']) {
         throw new Error('Environment creation was already requested. Inspect Power Platform operations; use --retry-create only after confirming no environment was created.');
       }
+      const macroRegion = options['platform-macro-region'] ?? pp.macroRegion
+        ?? (pp.region === 'unitedstates' ? 'north-america' : undefined);
+      if (!macroRegions.includes(macroRegion)) {
+        throw new Error(`Specify --platform-macro-region using one of: ${macroRegions.join(', ')}.`);
+      }
+      pp.macroRegion = macroRegion;
       pp.createPending = true;
       save();
       pac('admin', 'create', '--name', displayName(), '--type', 'Sandbox', '--region', pp.region,
+        '--macro-region', pp.macroRegion,
         '--currency', 'USD', '--language', 'English', '--domain', `${state.name}mcp${pp.key.slice(0, 8)}`);
       env = environment();
       if (!env) throw new Error('Power Platform creation returned without a visible Dataverse environment. Retry after inspecting the provisioning operation.');

@@ -19,7 +19,7 @@ test it, remove it when finished, and recreate it later from the same repository
 ## Implementation status (2026-12-01)
 
 Implementation is **locally validated and ready for user-run deployment**.
-Azure/GitHub authentication, 35 focused tests, Bicep compilation/lint, OpenAPI,
+Azure/GitHub authentication, 37 focused tests, Bicep compilation/lint, OpenAPI,
 pinned Helm rendering, and Kubernetes/CRD schemas passed (58 valid resources;
 six upstream vendor CRD definitions explicitly skipped). The pinned MCP image
 starts non-root/read-only, rejects missing/invalid tokens, reports HTTPS proxy
@@ -41,6 +41,11 @@ Authenticated Power Platform provisioning/import/update/delete has not been run.
 The user successfully authenticated PAC; a read-only check confirmed its empty
 environment list emits no JSON. Parsing now accepts that native empty result,
 with regression coverage, while rejecting unexpected nonempty JSON.
+The next user-run creation was rejected for an invalid macro-region. Read-only
+location discovery confirmed `MacroRegion` mode; creation now supplies
+`north-america` explicitly alongside legacy `unitedstates`. Confirmed retries
+augment saved state without replacing ownership or bypassing uncertain-create
+guards. North America allows US or Canada placement.
 First-time connector managed-identity setup, agent-tool attachment, tenant
 permissions, and per-user sign-in remain explicit gates.
 
@@ -111,7 +116,7 @@ environment is only an explicitly manual alternative.
 | Access prerequisites | User reports Azure, Entra, and Copilot Studio prerequisites are available; verify effective permissions in phase 0 |
 | Tenant model | Proposed: one tenant for users, apps, Azure, and Power Platform |
 | Subscription / region | Resolve subscription/tenant from the user's signed-in Azure CLI, with explicit overrides; default region `eastus2` |
-| Power Platform environment | Script-owned Sandbox with Dataverse; default geography `unitedstates`; verify licensing, capacity, admin permissions, and DLP policy |
+| Power Platform environment | Script-owned Sandbox with Dataverse; legacy region `unitedstates` plus macro-region `north-america` (US or Canada); verify licensing, capacity, admin permissions, and DLP policy |
 | DNS / TLS | No custom domain or DNS zone; Azure-provided public hostname with automated trusted TLS; validate issuance early |
 | Cost / lifetime | Deploy/test/delete on demand; no fixed demo/deletion date or budget prerequisite; use a minimal cluster |
 | Teardown | `down` coordinates owned Sandbox deletion and Azure/Entra cleanup; `down --keep-platform` explicitly retains configured SaaS state for repeat demos |
