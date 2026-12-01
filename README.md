@@ -12,12 +12,21 @@ An on-demand, read-only Storage demo using:
 - A Power Platform custom connector with per-user connections and managed identity.
 
 **Status: locally validated and ready for user-run deployment.** Bicep, chart,
-schema, lifecycle, and pinned-container smoke checks pass. No cloud resources
-have been deployed; real OBO, tenant policies, and two-user isolation still need
+schema, lifecycle, and pinned-container smoke checks pass. The user has deployed
+Azure/AKS and verified trusted HTTPS; the assistant has made no cloud changes.
+Power Platform provisioning, real OBO, tenant policies, and two-user isolation still need
 cloud acceptance testing. See the [validation evidence](docs/VALIDATION.md).
 
 - [Plan and cloud acceptance tracker](PLAN.md)
 - [Deployment, Copilot Studio setup, testing, and teardown runbook](docs/RUNBOOK.md)
+
+Power Platform provisioning is scripted too: `platform-up` creates a dedicated
+Sandbox with Dataverse, a draft agent, and the OBO connector. After one-time
+managed-identity/tool setup and user sign-in, `up` refreshes the Azure backend
+and saved connector configuration. Use `down --keep-platform` for fast repeat
+demos or `down` for full cleanup of both platforms. See the runbook for CLI
+installation, authentication, ownership checks, cold-restore limits, and the
+remaining first-time gates. Provisioning is locally mocked, not tenant-verified.
 
 Install and run the complete local checks:
 

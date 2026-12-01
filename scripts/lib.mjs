@@ -311,21 +311,21 @@ export function runtime(options, execute = run) {
     for (const app of [state.server, state.client]) az('ad', 'app', 'permission', 'admin-consent', '--id', app.appId);
     console.log('Admin consent granted. This does not grant users Azure RBAC.');
   }
-  function connector() {
+  function connector(settings = options) {
     connect();
     const keys = ['redirect-uri', 'issuer', 'subject', 'audience'];
-    for (const key of keys) if (!options[key]) throw new Error(`connector requires --${key} copied from Power Apps.`);
+    for (const key of keys) if (!settings[key]) throw new Error(`connector requires --${key} copied from Power Apps.`);
     for (const key of ['redirect-uri', 'issuer']) {
-      if (new URL(options[key]).protocol !== 'https:') throw new Error(`--${key} must be HTTPS.`);
+      if (new URL(settings[key]).protocol !== 'https:') throw new Error(`--${key} must be HTTPS.`);
     }
     const app = graph('GET', `applications/${state.client.id}`);
     if (!app.tags?.includes(state.owner)) throw new Error('Connector client app ownership mismatch.');
     graph('PATCH', `applications/${state.client.id}`, {
-      web: { redirectUris: [...new Set([...(app.web?.redirectUris ?? []), options['redirect-uri']])] },
+      web: { redirectUris: [...new Set([...(app.web?.redirectUris ?? []), settings['redirect-uri']])] },
     });
     upsertFederation(state.client.id, {
-      name: 'power-platform-connector', issuer: options.issuer, subject: options.subject,
-      audiences: [options.audience],
+      name: 'power-platform-connector', issuer: settings.issuer, subject: settings.subject,
+      audiences: [settings.audience],
     });
     console.log('Connector callback and secretless federation configured.');
   }
@@ -409,7 +409,7 @@ export function runtime(options, execute = run) {
     delete state.server;
     delete state.client;
     save();
-    console.log('Azure stack and owned Entra apps removed. Remove Power Platform agent/connector/user connections manually.');
+    console.log('Azure stack and owned Entra apps removed. Power Platform cleanup is separate: use down/platform-down for script-owned environments; clean up separately managed environments manually.');
     console.log('State retained for audit. Local kubeconfig and generated artifacts are under the ignored .demo directory.');
   }
   function preflight() {

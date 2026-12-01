@@ -19,21 +19,31 @@ test it, remove it when finished, and recreate it later from the same repository
 ## Implementation status (2026-12-01)
 
 Implementation is **locally validated and ready for user-run deployment**.
-Azure/GitHub authentication, 19 focused tests, Bicep compilation/lint, OpenAPI,
+Azure/GitHub authentication, 34 focused tests, Bicep compilation/lint, OpenAPI,
 pinned Helm rendering, and Kubernetes/CRD schemas passed (58 valid resources;
 six upstream vendor CRD definitions explicitly skipped). The pinned MCP image
 starts non-root/read-only, rejects missing/invalid tokens, reports HTTPS proxy
 metadata, and exposes five read-only Storage tools offline. These checks do
-not prove live federation/OBO, TLS issuance, or tenant-policy compatibility.
+not prove live federation/OBO or tenant-policy compatibility.
 The first user-run deployment was rejected for an unavailable VM size. The
 default is now two `Standard_D4s_v6` system nodes (four vCPUs each), and the user
-reported a successful infrastructure/identity retry. The workload then stopped
-for missing native Helm. Local Helm/kubectl are now installed and version-checked;
-the workload retry, trusted TLS, and live OBO remain user-run gates.
+reported a successful infrastructure/identity retry. After native Helm/kubectl
+were installed, the user also reported successful workload deployment, production
+TLS, missing/invalid-token rejection, and external OAuth metadata verification.
+These reports do not establish delegated OBO or two-user authorization.
+
+Power Platform lifecycle automation is implemented and locally tested: a
+dedicated Sandbox/Dataverse, CLI-generated agent, solution-aware OAuth/OBO
+connector, configuration/federation refresh, real solution capture/restore, and
+ownership-checked cleanup. PAC 2.14.1 successfully generated and repeatedly
+packaged a real agent offline and generated its OAuth connector template.
+Authenticated Power Platform provisioning/import/update/delete has not been run.
+First-time connector managed-identity setup, agent-tool attachment, tenant
+permissions, and per-user sign-in remain explicit gates.
 
 See [validation evidence](docs/VALIDATION.md) and the
 [operator runbook](docs/RUNBOOK.md). No Azure, Entra, Power Platform, or live
-Kubernetes deployment/consent/cleanup actions were executed.
+Kubernetes deployment/consent/cleanup actions were executed by the assistant.
 
 - [x] Verify usable Azure CLI and GitHub authentication without exposing tokens.
 - [x] Implement subscription-stack Bicep, synthetic Storage fixtures, and optional existing-user RBAC.
@@ -44,6 +54,10 @@ Kubernetes deployment/consent/cleanup actions were executed.
 - [x] Use portable public npm URLs, verify clean installation, and audit dependencies.
 - [x] Diagnose/fix local MCP container startup and pass smoke checks.
 - [x] Pass pinned Helm rendering and Kubernetes/CRD schema checks.
+- [x] Automate Power Platform bootstrap, synchronization, solution backup/restore,
+  and confirmed cleanup; coordinate Azure and Power Platform with `up`/`down`.
+- [x] Validate Power Platform lifecycle/ownership/failure handling with mocks and
+  verify native PAC agent packaging and OAuth templating offline.
 - [x] Complete the local handoff; committing/pushing verified changes is optional.
 
 ## Autopilot handoff: authority and completion criteria
@@ -78,8 +92,9 @@ Kubernetes deployment/consent/cleanup actions were executed.
 
 The Power Platform environment is the container in Microsoft's SaaS platform
 that holds the Copilot Studio agent, custom connector, and user connections.
-It is not another AKS workload. Let the user select an existing suitable
-environment during setup; its ID is not a blocker for local implementation.
+It is not another AKS workload. The automated path creates its own dedicated
+Sandbox with Dataverse; it never adopts a default/shared environment. An existing
+environment is only an explicitly manual alternative.
 
 ## Decisions and open questions
 
@@ -93,11 +108,11 @@ environment during setup; its ID is not a blocker for local implementation.
 | Access prerequisites | User reports Azure, Entra, and Copilot Studio prerequisites are available; verify effective permissions in phase 0 |
 | Tenant model | Proposed: one tenant for users, apps, Azure, and Power Platform |
 | Subscription / region | Resolve subscription/tenant from the user's signed-in Azure CLI, with explicit overrides; default region `eastus2` |
-| Power Platform environment | User selects an existing suitable Copilot Studio environment at setup time; verify permissions, capacity, and DLP policy then |
+| Power Platform environment | Script-owned Sandbox with Dataverse; default geography `unitedstates`; verify licensing, capacity, admin permissions, and DLP policy |
 | DNS / TLS | No custom domain or DNS zone; Azure-provided public hostname with automated trusted TLS; validate issuance early |
 | Cost / lifetime | Deploy/test/delete on demand; no fixed demo/deletion date or budget prerequisite; use a minimal cluster |
-| Teardown | Subscription-scoped deployment stack owns dedicated demo resource groups; separate Entra and Power Platform cleanup |
-| Connector credentials | Managed-identity federation implemented as user-run setup; secrets remain a discussion-only fallback |
+| Teardown | `down` coordinates owned Sandbox deletion and Azure/Entra cleanup; `down --keep-platform` explicitly retains configured SaaS state for repeat demos |
+| Connector credentials | OAuth/OBO properties automated; one-time managed-identity switch/generated federation details remain portal gates; saved federation reapplied only to the same environment |
 | MCP release | `4.0.0-beta.11` pinned by digest in `config/versions.json`; local startup/tool discovery passed; cloud OBO remains unverified |
 | Certificate contact | User-supplied contact email is available; accept it as a runtime parameter rather than hardcoding personal contact details |
 | Demo accounts | Use existing tenant accounts; do not create special demo users or modify their existing roles |
@@ -124,6 +139,14 @@ Labs) to manage the Bicep-defined Azure resources as a disposable unit.
 - Track Power Platform objects separately too. Aim for one documented teardown
   workflow that coordinates these cleanup steps, without claiming that stack
   deletion removes Entra apps, connectors, user connections, or agents.
+- Implement this coordination with `up`/`down`. Full `down` exports a linked
+  solution before deleting the owned Sandbox, verifies deletion, then removes
+  Azure/Entra. Export/delete errors stop the workflow. Retained-platform mode
+  must be requested explicitly and continues consuming Dataverse capacity.
+- Preserve the configured environment with `down --keep-platform` for the
+  shortest repeat-demo cycle. Full deletion/cold restore can require new
+  connector federation, user connections, and sign-in; a solution ZIP is not a
+  portable authenticated session. Keep genuine exports private, not in Git.
 - AKS creates resources indirectly in its node resource group. They are not
   individually stack-managed; let AKS delete them through its normal lifecycle
   and verify no orphaned resource group, disks, load balancers, or public IPs remain.
@@ -226,7 +249,8 @@ Cloud actions describe the eventual user-run workflow: Autopilot implements
 their tooling/instructions and leaves execution unchecked. Local completion
 does not depend on performing those cloud actions. Checked artifact/design tasks
 mean local implementation only; the user-run exit and cloud acceptance gates
-for every phase remain pending.
+remain pending unless an explicit user-reported result is recorded. Local checks
+never satisfy a cloud gate.
 
 ### Phase 0 - Confirm prerequisites and boundaries
 
@@ -244,10 +268,12 @@ for every phase remain pending.
 - [x] Document selecting existing tenant users and verifying their environment,
   test-chat access, and effective Azure RBAC. Do not create dedicated accounts
   or use shared maker credentials.
-- [ ] Validate an Azure-provided public-IP hostname with automated HTTP-01 TLS
+- [x] Validate an Azure-provided public-IP hostname with automated HTTP-01 TLS
   issuance and a currently supported AKS ingress. No custom domain or DNS zone.
+  User reported successful production TLS and HTTPS verification.
 - [x] Confirm local tooling: Azure CLI/Bicep, kubectl, and the selected manifest
-  deployment tooling. Add Power Platform tooling only if needed for export/import.
+  deployment tooling. Native PAC 2.14.1 and .NET 10 are installed for the
+  Power Platform lifecycle; PAC packaging/template checks passed offline.
 
 **Implementation exit:** parameter handling, prerequisite checks, and operator
 instructions exist and pass applicable local checks.
@@ -288,9 +314,10 @@ of the final workload configuration remains a user-run gate.
 
 - [x] Create parameterized Bicep for the demo resource group, AKS, networking,
   required identities, public endpoint resources, and monitoring.
-- [ ] Deploy through a subscription-scoped deployment stack that owns all
+- [x] Deploy through a subscription-scoped deployment stack that owns all
   dedicated demo resource groups, using `deleteAll` and no deny settings.
   Include repeatable deployment/update and confirmed teardown commands.
+  User reported successful infrastructure/identity deployment; teardown remains untested.
 - [ ] Enable AKS OIDC issuer and workload identity; configure namespace,
   service account, federation, annotations, and pod labels as required by the
   validated credential chain.
@@ -308,9 +335,10 @@ of the final workload configuration remains a user-run gate.
 - [ ] Configure the stack-owned static public IP, Azure DNS label, automated
   trusted TLS issuance/renewal, appropriate streaming/timeouts, and forwarding
   of required MCP headers and HTTP methods. Expose HTTP only as needed for ACME.
-- [ ] Validate external HTTPS URLs in OAuth metadata. Review proxy trust and
+- [x] Validate external HTTPS URLs in OAuth metadata. Review proxy trust and
   forwarded-header settings explicitly; do not copy the Container Apps
   `DANGEROUSLY_*` settings without assessing the AKS network boundary.
+  Local proxy checks passed; the user reported successful external verification.
 - [ ] Block direct public access to the pod/service. Restrict internal backend
   traffic and decide whether ingress-to-pod TLS is required; that traffic is
   not necessarily confined to one pod on AKS.
@@ -358,7 +386,24 @@ Use the custom-connector path initially because the Azure MCP OBO walkthrough
 documents its explicit OBO settings. The newer MCP onboarding wizard is an
 alternative only after validating equivalent authentication and per-user behavior.
 
-- [ ] Create the agent and connector in the selected Power Platform environment.
+**Locally implemented automation (not cloud acceptance):**
+
+- [x] Add `platform-login` and verify CLI version, tenant, ownership, and geography.
+- [x] Create a dedicated Sandbox/Dataverse with persisted ownership markers and
+  recovery guards for uncertain create responses; reject shared/default environments.
+- [x] Generate/package/import a draft agent with the official PAC CLI and create
+  a solution-aware OAuth/OBO connector from its official OAuthAAD template.
+- [x] Refresh actual connector properties without discarding server-generated
+  managed-identity metadata; reject client secrets and save environment-specific federation.
+- [x] Export genuine solutions, restore captured agent/connector customizations,
+  and delete only the owned Sandbox after successful backup where linked.
+- [x] Add combined `up`/`down`, explicit `--keep-platform`, and fail-fast ordering;
+  document the first-time gates and cold-restore limits.
+
+**User-run cloud gates:**
+
+- [ ] Run `platform-login`/`platform-up`; verify Dataverse, agent import, and
+  connector creation in the dedicated environment under the tenant's policies.
 - [x] Define the actual MCP route in connector OpenAPI with
   `x-ms-agentic-protocol: mcp-streamable-1.0`. Use Streamable HTTP, not legacy SSE.
 - [ ] Configure OAuth 2.0 / Azure Active Directory using the connector client
@@ -430,9 +475,9 @@ trusted certificate issuance, tenant policy compatibility, or full teardown.
 A conversational answer alone does not pass: confirm the actual tool call,
 downstream result, and relevant identity evidence.
 
-## Proposed implementation deliverables
+## Implementation deliverables
 
-Create these during implementation, not as part of this planning-only change:
+Implemented locally; validate their deployed behavior using the cloud gates above:
 
 - Stack-backed Bicep infrastructure and non-secret parameter examples, defaulting
   to East US 2.
@@ -442,12 +487,16 @@ Create these during implementation, not as part of this planning-only change:
 - Repeatable Entra setup steps and a consent checklist.
 - Connector OpenAPI plus redacted configuration/export instructions.
 - Agent configuration or solution export where supported.
+- Power Platform lifecycle commands, genuine solution backup/restore, and
+  coordinated Azure/SaaS teardown with explicit retention.
 - Demo runbook, acceptance-test results, and cleanup instructions.
 
 ## Cleanup checklist
 
-- [ ] Remove demo agent, user connections, connector, and any solution artifacts
-  created for this demo.
+- [ ] Run confirmed `down` to export the linked solution and delete the owned
+  Sandbox, including agent, connections, connector, and solution artifacts.
+  If using `--keep-platform`, record the intentional retained capacity instead;
+  this is not full cleanup. Never delete unrelated/shared environments.
 - [ ] Revoke/delete connector credentials, federated credentials, delegated
   grants, app registrations, and service principals created for this demo.
 - [ ] Remove demo RBAC assignments and synthetic Storage resources.
@@ -506,3 +555,10 @@ Reviewed 2026-12-01; recheck release-specific details during implementation.
    - Demonstrates HTTP-01 certificates with an Azure-provided hostname.
      This establishes the hostname/certificate approach, not a requirement to
      use Application Gateway or the example's older component versions.
+10. [Power Platform CLI admin](https://learn.microsoft.com/en-us/power-platform/developer/cli/reference/admin),
+    [Copilot](https://learn.microsoft.com/en-us/power-platform/developer/cli/reference/copilot),
+    [connector](https://learn.microsoft.com/en-us/power-platform/developer/cli/reference/connector),
+    [auth](https://learn.microsoft.com/en-us/power-platform/developer/cli/reference/auth), and
+    [solution](https://learn.microsoft.com/en-us/power-platform/developer/cli/reference/solution)
+    - Supported SaaS provisioning, official agent scaffolding/packaging, connector
+      reconciliation, authentication, and real solution export/import outside ARM.

@@ -14,13 +14,17 @@ This is not evidence of a successful deployed OBO flow.
 - `npm audit --package-lock-only`, using the environment's configured registry,
   reported **zero vulnerabilities**. A separate public npm audit request failed
   its TLS handshake; TLS verification was not disabled.
-- `npm run validate` passed; `npm run validate:static` was rerun after the
-  VM-size/node-count and local-tool prerequisite fixes:
-  - **19 isolated Node tests**, including lifecycle failure propagation,
+- `npm run validate` passed, including the Power Platform lifecycle additions:
+  - **34 isolated Node tests**, including lifecycle failure propagation,
     ownership/target guards, app reconciliation, partial-state recovery,
     successful mocked deployment, destructive-update confirmation, residual
     resource cleanup guards, VM-size/node-count selection, OAuth metadata, and
     staging-certificate promotion, and fail-fast local CLI prerequisite checks.
+    Fifteen Power Platform tests cover tenant/version/ownership guards,
+    idempotent provisioning, uncertain-create recovery, failed imports, safe
+    property updates, secret rejection, environment-specific federation,
+    genuine-export orchestration/cold restore, partial-environment cleanup,
+    failed deletion, and combined-workflow ordering/retention.
   - Script syntax and connector OpenAPI validation.
   - Bicep CLI 0.49.2 compilation and lint without diagnostics.
   - Rendering of pinned Traefik 43.0.0 and cert-manager v1.21.3 charts.
@@ -38,6 +42,19 @@ This is not evidence of a successful deployed OBO flow.
     No tools were invoked against Azure.
 - Smoke containers used loopback-only ports or disabled networking, mounted no
   Azure credentials, and were removed after the checks.
+- Native PAC **2.14.1** successfully ran `copilot init`, `copilot pack` twice
+  against the same project/output, and `connector init --connection-template
+  OAuthAAD --generate-settings-file` locally, without authentication or an
+  environment argument. This produced a genuine agent solution ZIP and official
+  OAuth template. It verifies scaffolding/packaging, not import or cloud CRUD.
+  Automation uses that template rather than inventing the OAuth schema.
+- PAC and its .NET 10 runtime were installed user-locally from official
+  Microsoft downloads with verified checksums. The PAC distribution was
+  [Power Platform Build Tools v2.0.162](https://github.com/microsoft/powerplatform-build-tools/releases/tag/v2.0.162);
+  its published VSIX SHA256 matched
+  `104fae04e6103f27de2a8ea19e1c9999a7c42f34660ce14bb912eb815a537806`.
+  Public NuGet connectivity failed TLS, so the official GitHub distribution
+  was used instead; TLS verification was never disabled.
 
 Versions and immutable image/schema references are in
 [config/versions.json](../config/versions.json). Installation and tests do not deploy.
@@ -74,6 +91,14 @@ Versions and immutable image/schema references are in
   Read-only AKS version metadata selected the matching kubectl minor; local
   version commands passed. The workload now checks both tools before cloud
   access/state changes. No workload deployment was run during this repair.
+- The user subsequently reported successful production certificate issuance,
+  workload deployment, trusted HTTPS, missing/invalid-token rejection, and
+  external OAuth metadata checks. These are user-reported Azure results, not
+  assistant-run tests, and do not establish OBO or two-user isolation.
+- Copilot Studio reported missing Dataverse in the selected environment.
+  The new automated path provisions a separate owned Sandbox with Dataverse
+  instead of modifying a shared/default environment. Actual provisioning
+  remains tenant-unverified.
 
 Ephemeral ASP.NET DataProtection-key warnings are expected for the disposable
 read-only-home configuration. Persistent keys and multi-replica session behavior
@@ -81,10 +106,20 @@ have not been established.
 
 ## Cloud-only checks intentionally not run
 
-AKS provisioning, OIDC token projection, Entra federation/OBO exchange, delegated
-consent, TLS issuance/renewal, connector managed identity, Copilot Studio setup,
-per-user calls and denials, wrong-audience/tenant rejection, pod restart recovery,
-and complete destroy/redeploy testing remain user-run acceptance gates.
+The assistant has not performed any live provisioning/consent/deletion. Beyond
+the user-reported results above, OIDC token projection, Entra federation/OBO,
+delegated consent, TLS renewal, per-user calls/denials, wrong-audience/tenant
+rejection, pod restart recovery, and complete destroy/redeploy remain user-run
+acceptance gates.
+
+Power Platform authentication/tenant-output parsing, authenticated JSON list
+shapes, Dataverse creation/deletion, solution import/export, and initial
+secretless connector creation/update are mocked, not tenant-certified. The
+installed CLI's command options, OAuth template, and download filenames were
+checked offline; a real tenant must still accept them. Managed-identity
+enablement and agent-tool attachment remain explicit first-time portal steps.
+User connections/sign-in are not exported authenticated sessions. Cold restores
+must obtain federation for the new environment rather than reuse the old one.
 
 Follow the [operator runbook](RUNBOOK.md) in order. If connector-managed identity
 is unavailable, stop for a credential decision; no secret fallback is included.
@@ -101,3 +136,11 @@ Track real cloud results in [PLAN.md](../PLAN.md).
   supports SignedAssertionFilePath / SignedAssertionFileDiskPath.
 - [Microsoft workload-identity guidance](https://learn.microsoft.com/entra/msidweb/agent-id-sdk/scenarios/managed-identity):
   explains file-projected AKS assertions versus VM/Container Apps credentials.
+- [PAC installation](https://learn.microsoft.com/en-us/power-platform/developer/howto/install-cli-net-tool),
+  [admin](https://learn.microsoft.com/en-us/power-platform/developer/cli/reference/admin),
+  [auth](https://learn.microsoft.com/en-us/power-platform/developer/cli/reference/auth),
+  [Copilot](https://learn.microsoft.com/en-us/power-platform/developer/cli/reference/copilot),
+  [connector](https://learn.microsoft.com/en-us/power-platform/developer/cli/reference/connector), and
+  [solution](https://learn.microsoft.com/en-us/power-platform/developer/cli/reference/solution):
+  supported CLI surface; managed-identity connector enablement/tool binding are
+  not assumed to be automatable through undocumented API properties.

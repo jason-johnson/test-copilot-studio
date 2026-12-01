@@ -1,4 +1,5 @@
 {
+  "powerPlatformCli": "2.14.1",
   "mcpRelease": "4.0.0-beta.11",
   "mcpImage": "mcr.microsoft.com/azure-sdk/azure-mcp:4.0.0-beta.11@sha256:01446b0c8a3417710c60a4a85b189cc82e6b47b048ca836159b9c8a9c8acbc0d",
   "traefikChart": "43.0.0",

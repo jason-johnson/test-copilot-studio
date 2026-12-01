@@ -13,7 +13,7 @@ try {
   const bicep = process.env.BICEP_BIN ?? (existsSync(installed) ? installed : 'bicep');
   run(bicep, ['build', join(root, 'infra/main.bicep'), '--outfile', join(directory, 'main.json')]);
   run(bicep, ['lint', join(root, 'infra/main.bicep')]);
-  for (const script of ['lib', 'demo', 'validate', 'smoke']) {
+  for (const script of ['lib', 'demo', 'platform', 'validate', 'smoke']) {
     run(process.execPath, ['--check', join(root, `scripts/${script}.mjs`)]);
   }
   await SwaggerParser.validate(join(directory, 'connector.yaml'));
