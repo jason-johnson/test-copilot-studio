@@ -18,6 +18,7 @@ test('command runner supports inherited output and captures stderr diagnostics w
   assert.equal(run(process.execPath, ['-e', 'process.stderr.write("startup failure")'], { combinedOutput: true }), 'startup failure');
   assert.equal(run(process.execPath, ['-e', ''], { json: true }), null);
   assert.throws(() => run(process.execPath, ['-e', 'process.exit(2)']), /failed \(2\)/);
+  assert.throws(() => run('copilot-mcp-nonexistent-tool', []), /not found on PATH/);
 });
 
 function fixture(t) {
@@ -138,6 +139,20 @@ function mockRuntime(t, responses, initial = {}) {
   };
   return { app: runtime({ name }, execute), calls, directory, name, execute };
 }
+
+test('workload checks both local clients before cloud access or saving production mode', async t => {
+  for (const missing of ['helm', 'kubectl']) {
+    const fixture = mockRuntime(t, (command, args) => {
+      if (command === missing) throw new Error(`${command} is missing`);
+      if (command === 'helm' && args[0] === 'version') return 'v4.0.0';
+      throw new Error(`Unexpected command ${command} ${args.join(' ')}`);
+    }, { outputs: sampleState().outputs, production: false });
+    const app = runtime({ name: fixture.name, production: true }, fixture.execute);
+    await assert.rejects(app.workload(), new RegExp(`${missing} is missing`));
+    assert.ok(fixture.calls.every(call => call.command !== 'az'));
+    assert.equal(JSON.parse(readFileSync(join(fixture.directory, 'state.json'))).production, false);
+  }
+});
 
 test('destroy requires exact confirmation before any mutation', async t => {
   const { app, calls } = mockRuntime(t, () => { throw new Error('Unexpected non-account command'); });

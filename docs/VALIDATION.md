@@ -15,12 +15,12 @@ This is not evidence of a successful deployed OBO flow.
   reported **zero vulnerabilities**. A separate public npm audit request failed
   its TLS handshake; TLS verification was not disabled.
 - `npm run validate` passed; `npm run validate:static` was rerun after the
-  VM-size/node-count fix:
-  - **18 isolated Node tests**, including lifecycle failure propagation,
+  VM-size/node-count and local-tool prerequisite fixes:
+  - **19 isolated Node tests**, including lifecycle failure propagation,
     ownership/target guards, app reconciliation, partial-state recovery,
     successful mocked deployment, destructive-update confirmation, residual
     resource cleanup guards, VM-size/node-count selection, OAuth metadata, and
-    staging-certificate promotion.
+    staging-certificate promotion, and fail-fast local CLI prerequisite checks.
   - Script syntax and connector OpenAPI validation.
   - Bicep CLI 0.49.2 compilation and lint without diagnostics.
   - Rendering of pinned Traefik 43.0.0 and cert-manager v1.21.3 charts.
@@ -66,7 +66,14 @@ Versions and immutable image/schema references are in
   allowed in the selected subscription/region. Defaults now use two
   `Standard_D4s_v6` nodes, matching the current system-pool minimums and a size
   in that error's allowed list. CLI and Bicep reject fewer than two nodes.
-  Local static checks were rerun; a successful cloud retry remains unverified.
+  Local static checks were rerun. The user subsequently reported successful
+  infrastructure and identity deployment; this is not proof of working OBO.
+- A subsequent workload attempt stopped because native Helm was absent.
+  Native Helm 4.0.0 and kubectl v1.36.7 were installed into the existing
+  user-local PATH directory after verifying their official download checksums.
+  Read-only AKS version metadata selected the matching kubectl minor; local
+  version commands passed. The workload now checks both tools before cloud
+  access/state changes. No workload deployment was run during this repair.
 
 Ephemeral ASP.NET DataProtection-key warnings are expected for the disposable
 read-only-home configuration. Persistent keys and multi-replica session behavior

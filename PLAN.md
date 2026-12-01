@@ -19,15 +19,17 @@ test it, remove it when finished, and recreate it later from the same repository
 ## Implementation status (2026-12-01)
 
 Implementation is **locally validated and ready for user-run deployment**.
-Azure/GitHub authentication, 18 focused tests, Bicep compilation/lint, OpenAPI,
+Azure/GitHub authentication, 19 focused tests, Bicep compilation/lint, OpenAPI,
 pinned Helm rendering, and Kubernetes/CRD schemas passed (58 valid resources;
 six upstream vendor CRD definitions explicitly skipped). The pinned MCP image
 starts non-root/read-only, rejects missing/invalid tokens, reports HTTPS proxy
 metadata, and exposes five read-only Storage tools offline. These checks do
 not prove live federation/OBO, TLS issuance, or tenant-policy compatibility.
 The first user-run deployment was rejected for an unavailable VM size. The
-default is now two `Standard_D4s_v6` system nodes (four vCPUs each); retry with
-quota/capacity checks remains a user-run gate.
+default is now two `Standard_D4s_v6` system nodes (four vCPUs each), and the user
+reported a successful infrastructure/identity retry. The workload then stopped
+for missing native Helm. Local Helm/kubectl are now installed and version-checked;
+the workload retry, trusted TLS, and live OBO remain user-run gates.
 
 See [validation evidence](docs/VALIDATION.md) and the
 [operator runbook](docs/RUNBOOK.md). No Azure, Entra, Power Platform, or live
@@ -244,7 +246,7 @@ for every phase remain pending.
   or use shared maker credentials.
 - [ ] Validate an Azure-provided public-IP hostname with automated HTTP-01 TLS
   issuance and a currently supported AKS ingress. No custom domain or DNS zone.
-- [ ] Confirm local tooling: Azure CLI/Bicep, kubectl, and the selected manifest
+- [x] Confirm local tooling: Azure CLI/Bicep, kubectl, and the selected manifest
   deployment tooling. Add Power Platform tooling only if needed for export/import.
 
 **Implementation exit:** parameter handling, prerequisite checks, and operator

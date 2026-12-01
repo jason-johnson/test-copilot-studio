@@ -35,6 +35,20 @@ filesystem protection. Do not expose the backend or disable incoming MCP auth.
 
 ## Local checks first
 
+Helm and kubectl must be installed as native executables on the same terminal's
+PATH before running `workload`. `npm ci` does not install them, and Docker-based
+validation does not make its containerized CLIs available on the host. Check:
+
+```sh
+helm version --short
+kubectl version --client --output=json
+```
+
+If missing, follow the official [Helm installation](https://helm.sh/docs/intro/install/)
+and [kubectl installation](https://kubernetes.io/docs/tasks/tools/) instructions.
+Use a kubectl minor version supported by your AKS server. The workload command
+checks both local tools before fetching credentials or changing deployment state.
+
 ```sh
 npm ci
 npm run validate
@@ -223,7 +237,7 @@ Port 80 has no MCP application route; only ACME challenge routing is needed.
 After staging succeeds, request a production-trusted certificate:
 
 ```sh
-npm run demo -- workload --name copilotmcp --production
+npm run demo -- workload --name copilotmcp --production &&
 npm run demo -- verify --name copilotmcp
 ```
 
@@ -388,6 +402,11 @@ kubectl --kubeconfig .demo/copilotmcp/kubeconfig -n azure-mcp get certificate,ce
   `DOTNET_BUNDLE_EXTRACT_BASE_DIR=/tmp/.net`; keep the root filesystem read-only.
   Ephemeral ASP.NET DataProtection-key warnings can occur with this disposable
   configuration; it does not provide persistent keys or multi-replica sessions.
+- **`helm` / `kubectl` not found or `spawnSync ... ENOENT`:** install the native
+  executable and check its version from the same terminal. A successful
+  Docker-based local validation does not satisfy this host prerequisite.
+  Retry `workload`; run `verify` only after it succeeds. `fetch failed` after an
+  interrupted workload does not establish an OAuth or OBO problem.
 - **AADSTS/consent error:** verify issuer (including trailing slash), subject,
   audience, client/server app IDs, downstream permissions, and admin consent.
 - **HTTPS metadata says HTTP:** inspect trusted ingress forwarding and compare

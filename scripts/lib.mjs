@@ -21,6 +21,9 @@ export function run(command, args, { json = false, combinedOutput = false, ...op
   const result = spawnSync(command, args, {
     encoding: 'utf8', maxBuffer: 32 * 1024 * 1024, ...options,
   });
+  if (result.error?.code === 'ENOENT') {
+    throw new Error(`${command} was not found on PATH. Install the required local tool before retrying; see docs/RUNBOOK.md.`, { cause: result.error });
+  }
   if (result.error) throw new Error(`${command}: ${result.error.message}`, { cause: result.error });
   if (result.status !== 0) {
     throw new Error(`${command} failed (${result.status}):\n${result.stderr || result.stdout}`);
@@ -327,6 +330,8 @@ export function runtime(options, execute = run) {
     console.log('Connector callback and secretless federation configured.');
   }
   async function workload() {
+    execute('helm', ['version', '--short']);
+    execute('kubectl', ['version', '--client', '--output=json']);
     connect();
     if (!state.outputs) throw new Error('Run deploy first.');
     if (options.production) state.production = true;
