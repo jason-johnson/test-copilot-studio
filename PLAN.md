@@ -18,14 +18,15 @@ test it, remove it when finished, and recreate it later from the same repository
 
 ## Implementation status (2026-12-01)
 
-Implementation has started but is **not deployment-ready**. Azure/GitHub
-authentication, Bicep compilation/lint, OpenAPI validation, and 12 focused tests
-passed. The local MCP startup smoke test failed; runtime confirmation and
-further container validation remain blocked by tool permissions. The vulnerable
-duplicate parser was removed in favor of the already-installed parser, with
-matching manifest/lockfile and no package installation.
+Implementation is **locally validated and ready for user-run deployment**.
+Azure/GitHub authentication, 17 focused tests, Bicep compilation/lint, OpenAPI,
+pinned Helm rendering, and Kubernetes/CRD schemas passed (58 valid resources;
+six upstream vendor CRD definitions explicitly skipped). The pinned MCP image
+starts non-root/read-only, rejects missing/invalid tokens, reports HTTPS proxy
+metadata, and exposes five read-only Storage tools offline. These checks do
+not prove live federation/OBO, TLS issuance, or tenant-policy compatibility.
 
-See [validation evidence and resume checklist](docs/VALIDATION.md) and the
+See [validation evidence](docs/VALIDATION.md) and the
 [operator runbook](docs/RUNBOOK.md). No Azure, Entra, Power Platform, or live
 Kubernetes deployment/consent/cleanup actions were executed.
 
@@ -34,11 +35,11 @@ Kubernetes deployment/consent/cleanup actions were executed.
 - [x] Implement direct assertion-file federation, ownership tracking, and deploy/verify/destroy entry points.
 - [x] Add Kubernetes, ingress/TLS, connector artifacts, and operator instructions.
 - [x] Pass isolated lifecycle/safety tests, Bicep compilation/lint, and OpenAPI validation.
-- [x] Remove the duplicate vulnerable parser and reconcile the lockfile without installing packages.
-- [ ] Resolve lockfile-registry portability permissions if fresh installs lack the configured feed access.
-- [ ] Diagnose/fix local MCP container startup and pass smoke checks.
-- [ ] Obtain permission for and pass Helm rendering and Kubernetes/CRD schema checks.
-- [ ] Complete local handoff and optionally commit/push verified changes.
+- [x] Remove the duplicate vulnerable parser and reconcile the manifest/lockfile.
+- [x] Use portable public npm URLs, verify clean installation, and audit dependencies.
+- [x] Diagnose/fix local MCP container startup and pass smoke checks.
+- [x] Pass pinned Helm rendering and Kubernetes/CRD schema checks.
+- [x] Complete the local handoff; committing/pushing verified changes is optional.
 
 ## Autopilot handoff: authority and completion criteria
 
@@ -92,7 +93,7 @@ environment during setup; its ID is not a blocker for local implementation.
 | Cost / lifetime | Deploy/test/delete on demand; no fixed demo/deletion date or budget prerequisite; use a minimal cluster |
 | Teardown | Subscription-scoped deployment stack owns dedicated demo resource groups; separate Entra and Power Platform cleanup |
 | Connector credentials | Managed-identity federation implemented as user-run setup; secrets remain a discussion-only fallback |
-| MCP release | `4.0.0-beta.11` pinned by digest in `config/versions.json`; local startup and cloud OBO remain unverified |
+| MCP release | `4.0.0-beta.11` pinned by digest in `config/versions.json`; local startup/tool discovery passed; cloud OBO remains unverified |
 | Certificate contact | User-supplied contact email is available; accept it as a runtime parameter rather than hardcoding personal contact details |
 | Demo accounts | Use existing tenant accounts; do not create special demo users or modify their existing roles |
 | Owners / demo date | Owner TBD; no scheduled demo date |
@@ -218,11 +219,13 @@ in phase 3. Do not defer those prerequisites until after the OBO gate.
 `[ ]` pending; `[x]` complete. Record blockers beneath the affected item.
 Cloud actions describe the eventual user-run workflow: Autopilot implements
 their tooling/instructions and leaves execution unchecked. Local completion
-does not depend on performing those cloud actions.
+does not depend on performing those cloud actions. Checked artifact/design tasks
+mean local implementation only; the user-run exit and cloud acceptance gates
+for every phase remain pending.
 
 ### Phase 0 - Confirm prerequisites and boundaries
 
-- [ ] Resolve subscription/tenant from Azure CLI and define resource naming;
+- [x] Resolve subscription/tenant from Azure CLI and define resource naming;
   provide a user-run preflight for East US 2 quota/availability. Keep region
   parameterized for an explicitly agreed fallback; budget is not a prerequisite.
 - [ ] Confirm subscription-scope deployment-stack permissions and permissions
@@ -233,7 +236,7 @@ does not depend on performing those cloud actions.
   not grant Entra administration rights.
 - [ ] Confirm Copilot Studio/Power Apps licensing, capacity, environment access,
   custom-connector permissions, DLP policy, and availability of MCP tooling.
-- [ ] Document selecting existing tenant users and verifying their environment,
+- [x] Document selecting existing tenant users and verifying their environment,
   test-chat access, and effective Azure RBAC. Do not create dedicated accounts
   or use shared maker credentials.
 - [ ] Validate an Azure-provided public-IP hostname with automated HTTP-01 TLS
@@ -249,14 +252,14 @@ instructions exist and pass applicable local checks.
 
 Depends on phase 0.
 
-- [ ] Inspect the selected Azure MCP release and official OBO sample; record
+- [x] Inspect the selected Azure MCP release and official OBO sample; record
   image digest, startup flags, configuration keys, port, MCP path, and session behavior.
-- [ ] Limit tools to the `storage` namespace and enable `--read-only`.
+- [x] Limit tools to the `storage` namespace and enable `--read-only`.
   The reference startup uses `--transport http --outgoing-auth-strategy
   UseOnBehalfOf --mode all --read-only --namespace storage`; verify against the pinned release.
-- [ ] Identify the exact discovery/read tools for the demo and their downstream
+- [x] Identify the exact discovery/read tools for the demo and their downstream
   APIs. Separate ARM management-plane access from Storage data-plane access.
-- [ ] Define server app scope, accepted audience/issuer/tenant, client delegated
+- [x] Define server app scope, accepted audience/issuer/tenant, client delegated
   permission, preauthorization, and downstream delegated permissions.
 - [ ] Review the sample's ARM and Storage delegated permissions; include only
   what the selected tools require, and obtain the necessary admin consent.
@@ -278,7 +281,7 @@ Infrastructure work needed for phase 1 can proceed after phase 0. Local
 implementation uses the phase 1 source-supported design; cloud verification
 of the final workload configuration remains a user-run gate.
 
-- [ ] Create parameterized Bicep for the demo resource group, AKS, networking,
+- [x] Create parameterized Bicep for the demo resource group, AKS, networking,
   required identities, public endpoint resources, and monitoring.
 - [ ] Deploy through a subscription-scoped deployment stack that owns all
   dedicated demo resource groups, using `deleteAll` and no deny settings.
@@ -286,16 +289,16 @@ of the final workload configuration remains a user-run gate.
 - [ ] Enable AKS OIDC issuer and workload identity; configure namespace,
   service account, federation, annotations, and pod labels as required by the
   validated credential chain.
-- [ ] Automate Entra application/service-principal setup separately from the
+- [x] Automate Entra application/service-principal setup separately from the
   stack using repeatable CLI steps or a separate supported Graph deployment.
   Record owned object IDs; document consent and callback-URI steps that remain manual.
-- [ ] Add Kubernetes Deployment, ClusterIP Service, ingress/gateway routing,
+- [x] Add Kubernetes Deployment, ClusterIP Service, ingress/gateway routing,
   and non-secret configuration. Start with one replica; verify MCP session
   requirements before adding replicas.
-- [ ] Pull the official image from
+- [x] Pull the official image from
   `mcr.microsoft.com/azure-sdk/azure-mcp`, pinned by digest. No custom build or
   ACR is required unless policy or a proven technical constraint demands it.
-- [ ] Configure CPU/memory requests and limits, supported health probes,
+- [x] Configure CPU/memory requests and limits, supported health probes,
   non-root execution where supported, and no unnecessary privileged access.
 - [ ] Configure the stack-owned static public IP, Azure DNS label, automated
   trusted TLS issuance/renewal, appropriate streaming/timeouts, and forwarding
@@ -311,7 +314,7 @@ of the final workload configuration remains a user-run gate.
 - [ ] Enable useful pod/ingress logs and Entra sign-in diagnostics without
   recording access tokens, authorization headers, secrets, or sensitive tool output.
 - [ ] Capture non-secret deployment outputs and verify rerunning deployment is safe.
-- [ ] Provide deploy/verify/destroy entry points, defaulting to `eastus2`;
+- [x] Provide deploy/verify/destroy entry points, defaulting to `eastus2`;
   record partial-deployment state so cleanup does not depend on complete success.
 
 **Exit:** reproducible AKS deployment, healthy pod, trusted HTTPS endpoint, and
@@ -324,7 +327,7 @@ its runtime gate. Include the minimum fixtures/access checks in the initial OBO
 deployment; this phase does not create tenant users.
 
 - [ ] Create synthetic Storage resources in isolated demo resource groups.
-- [ ] Define an access matrix for selected existing tenant users, preferably
+- [x] Define an access matrix for selected existing tenant users, preferably
   with distinct permitted demo scopes. Accept user object IDs as parameters;
   no special accounts are required and tenant membership alone grants no Azure access.
 - [ ] Assign management-plane Reader only at the required scopes. Add Storage
@@ -336,7 +339,7 @@ deployment; this phase does not create tenant users.
   account; do not remove existing roles or manufacture a passing result.
 - [ ] Verify each user's allowed and denied operations directly against the
   same Azure API before testing through MCP; wait for RBAC propagation.
-- [ ] Select one exact cross-scope read that reliably returns an authorization
+- [x] Select one exact cross-scope read that reliably returns an authorization
   denial. Discovery/list APIs can filter results or return an empty list, which
   alone is insufficient proof of a denied operation.
 
@@ -351,7 +354,7 @@ documents its explicit OBO settings. The newer MCP onboarding wizard is an
 alternative only after validating equivalent authentication and per-user behavior.
 
 - [ ] Create the agent and connector in the selected Power Platform environment.
-- [ ] Define the actual MCP route in connector OpenAPI with
+- [x] Define the actual MCP route in connector OpenAPI with
   `x-ms-agentic-protocol: mcp-streamable-1.0`. Use Streamable HTTP, not legacy SSE.
 - [ ] Configure OAuth 2.0 / Azure Active Directory using the connector client
   app ID and the selected tenant.
@@ -394,7 +397,7 @@ Depends on phase 4.
 - [ ] Exercise the full deploy -> test -> destroy -> redeploy -> test cycle,
   refreshing federation, certificates, connector endpoints, and user connections
   as needed. Verify teardown leaves no demo-owned billable Azure resources.
-- [ ] Write the demo runbook: prerequisites, exact prompts/tool calls, expected
+- [x] Write the demo runbook: prerequisites, exact prompts/tool calls, expected
   outputs, recovery steps, and teardown. Keep live tokens/secrets out of evidence.
 
 ## Acceptance tests

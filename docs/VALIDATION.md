@@ -1,78 +1,81 @@
-# Local validation status
+# Local validation evidence
 
-Date: 2026-12-01. **Not deployment-ready yet. No cloud resources were changed.**
+Date: 2026-12-01. **Locally validated; ready for user-run deployment.**
+No Azure, Entra, Power Platform, or live Kubernetes resources were changed.
+This is not evidence of a successful deployed OBO flow.
 
 ## Passed
 
 - Azure CLI selected an enabled subscription and acquired an ARM access token.
   Token contents were not displayed or stored in the repository.
 - GitHub CLI authenticated successfully and Git could read the repository remote.
-- Installed Bicep CLI 0.49.2 compiled the subscription template and modules
-  without diagnostics; separate lint passed.
-- Generated connector OpenAPI passed Swagger Parser validation.
-- Twelve isolated Node tests passed: command output/diagnostic capture,
-  rendering/escaping, delegated identity
-  contract, target guards, deletion confirmation, unrelated-group rejection,
-  idempotent app lookup, saved partial identity state, and failure propagation.
-- The pinned MCP container's `--help` and Storage container-read CLI help ran
-  without Azure credentials or container networking.
-- The image tag/digest and identity-library version were checked against public
-  registry metadata and release-tagged source.
+- A clean `npm ci --ignore-scripts --registry=https://registry.npmjs.org`
+  succeeded with the public-registry lockfile.
+- `npm audit --package-lock-only`, using the environment's configured registry,
+  reported **zero vulnerabilities**. A separate public npm audit request failed
+  its TLS handshake; TLS verification was not disabled.
+- `npm run validate` passed:
+  - **17 isolated Node tests**, including lifecycle failure propagation,
+    ownership/target guards, app reconciliation, partial-state recovery,
+    successful mocked deployment, destructive-update confirmation, residual
+    resource cleanup guards, OAuth metadata, and staging-certificate promotion.
+  - Script syntax and connector OpenAPI validation.
+  - Bicep CLI 0.49.2 compilation and lint without diagnostics.
+  - Rendering of pinned Traefik 43.0.0 and cert-manager v1.21.3 charts.
+  - Strict Kubernetes/CRD schema checks: **64 resources, 58 valid, zero
+    invalid, zero errors, six explicitly skipped vendor CRD definitions**.
+    Upstream Kubernetes schemas omit the CustomResourceDefinition kind.
+    Authored Certificate and ClusterIssuer resources were validated against
+    the pinned external CRD schema catalog; missing schemas are not broadly ignored.
+- `npm run smoke` passed against the pinned Azure MCP 4.0.0-beta.11 digest:
+  - HTTP startup as UID/GID 1000 with a read-only root and writable `/tmp`.
+  - Missing and malformed bearer tokens rejected with HTTP 401.
+  - Proxy-facing OAuth metadata correctly reports the HTTPS resource and tenant.
+  - Offline MCP initialize/tools/list exposed **five read-only Storage tools**,
+    including `storage_account_get` and `storage_blob_container_get`.
+    No tools were invoked against Azure.
+- Smoke containers used loopback-only ports or disabled networking, mounted no
+  Azure credentials, and were removed after the checks.
 
-## Blocked / failed
+Versions and immutable image/schema references are in
+[config/versions.json](../config/versions.json). Installation and tests do not deploy.
 
-1. The HTTP container smoke test exits during startup before exposing port 8080.
-   The cause has **not** been established. Do not deploy the workload until the
-   startup failure has been diagnosed and the smoke test passes. The intended
-   configuration includes non-root execution, a read-only root filesystem, and
-   a projected assertion-file credential; compatibility must be tested rather
-   than assumed.
-2. A permission check blocked the later container-based validation command.
-   Pinned Helm chart rendering and Kubernetes/CRD schema checks therefore have
-   **not** run. Explicit authorization to execute those validation images is
-   needed before resuming.
-3. The dependency-installation blocker is resolved without another installation:
-   removed the duplicate `yaml` dependency and reused the already-installed
-   `js-yaml` 4.3.2 parser used by Swagger Parser. Manifest and lockfile agree.
-   The obsolete `yaml` copy may remain as unused, ignored local installation
-   residue, but is no longer imported or declared.
-4. The initial install populated lockfile URLs from this environment's Azure
-   Artifacts npm feed. Changing them to public npm URLs was denied by a tool
-   permission check. Fresh installations may therefore require access to that
-   feed. A network dependency audit was also denied and was not retried.
+## Findings resolved
 
-The static validator initially failed after its inherited-output test subprocess
-completed, because the command runner tried to trim uncaptured stdout. This is
-fixed and covered by a regression test. `npm run validate:static` now passes;
-it explicitly reports the container/chart/schema/runtime checks as unrun.
+- The .NET single-file bundle initially tried to extract native libraries into
+  the read-only home directory. Both workload and smoke now set
+  `DOTNET_BUNDLE_EXTRACT_BASE_DIR=/tmp/.net` with writable executable temporary
+  storage; the root remains read-only. The image's actual account is UID 1000,
+  not its base image's unused APP_UID 1654.
+- Readiness uses an unauthenticated POST: the MCP root returns 405 for GET,
+  whereas a protected POST correctly returns 401.
+- OAuth metadata comparisons normalize equivalent root URLs while rejecting
+  mismatched origins, paths, or issuers. The smoke preserves the proxy Host
+  header as well as HTTPS forwarding.
+- Traefik chart values use the v43 `log` and `accessLog` schema.
+- Certificate promotion uses distinct staging/production issuers and waits for
+  a current-generation Ready condition; an old staging Ready condition cannot pass.
+- The vulnerable duplicate YAML parser was removed. Manifest/lockfile agree,
+  and resolved dependency URLs no longer require a private package feed.
+- Stack response handling follows Azure CLI's flattened outputs. Existing-stack
+  updates require exact-name confirmation before the noninteractive deleteAll
+  operation; unrelated resources are never adopted.
 
-Read-only inspection of a stopped image established that its `mcp` account is
-UID/GID 1000, not the base image's unused UID 1654. The workload and smoke test
-now use the actual account. Smoke-test diagnostics now capture stderr and the
-container exit code. These are corrections, not proof that startup succeeds:
-runtime confirmation is still blocked.
-
-No dependency-installation or container-execution permission denial was bypassed.
-An approval question could not be answered because the user was unavailable.
-
-## Resume checklist
-
-- [x] Remove the vulnerable duplicate parser using the already-installed parser;
-  reconcile manifest and lockfile without installing packages.
-- [x] Repair the static validation runner and pass all 12 tests/build/lint/OpenAPI checks.
-- [ ] Obtain explicit approval for validation containers and any required lockfile registry changes.
-- [ ] Diagnose and fix local MCP startup; improve captured diagnostics as needed.
-- [ ] Run `npm run validate` and `npm run smoke` successfully.
-- [ ] Resolve actual chart/schema/runtime findings; update tests and this report.
-- [ ] Reconcile the implementation tracker in the plan with observed results.
-- [ ] Optionally commit and push only related, verified changes.
+Ephemeral ASP.NET DataProtection-key warnings are expected for the disposable
+read-only-home configuration. Persistent keys and multi-replica session behavior
+have not been established.
 
 ## Cloud-only checks intentionally not run
 
 AKS provisioning, OIDC token projection, Entra federation/OBO exchange, delegated
 consent, TLS issuance/renewal, connector managed identity, Copilot Studio setup,
 per-user calls and denials, wrong-audience/tenant rejection, pod restart recovery,
-and complete destroy/redeploy testing all remain user-run acceptance gates.
+and complete destroy/redeploy testing remain user-run acceptance gates.
+
+Follow the [operator runbook](RUNBOOK.md) in order. If connector-managed identity
+is unavailable, stop for a credential decision; no secret fallback is included.
+Use exact cross-account container reads to prove denial, not filtered discovery.
+Track real cloud results in [PLAN.md](../PLAN.md).
 
 ## Authentication sources
 
@@ -81,8 +84,6 @@ and complete destroy/redeploy testing all remain user-run acceptance gates.
 - [Pinned OBO token provider](https://github.com/microsoft/mcp/blob/Azure.Mcp.Server-4.0.0-beta.11/core/Microsoft.Mcp.Core/src/Services/Azure/Authentication/HttpOnBehalfOfTokenCredentialProvider.cs):
   uses the authenticated request user and rejects application-only tokens.
 - [Identity.Web 4.6.0 assertion-file loader](https://github.com/AzureAD/microsoft-identity-web/blob/4.6.0/src/Microsoft.Identity.Web.Certificate/SignedAssertionFilePathCredentialsLoader.cs):
-  supports `SignedAssertionFilePath` / `SignedAssertionFileDiskPath`.
+  supports SignedAssertionFilePath / SignedAssertionFileDiskPath.
 - [Microsoft workload-identity guidance](https://learn.microsoft.com/entra/msidweb/agent-id-sdk/scenarios/managed-identity):
-  explains file-projected AKS assertions versus VM/Container Apps managed-identity credentials.
-
-This establishes a source-supported design, **not** a successful deployed OBO flow.
+  explains file-projected AKS assertions versus VM/Container Apps credentials.

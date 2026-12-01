@@ -2,9 +2,11 @@
 
 ## Status and boundaries
 
-Implementation is **not yet deployment-ready**. See [local validation](VALIDATION.md)
-for the blocked checks and failed container-startup smoke test. Resolve those
-before following the cloud steps below. No resources were deployed during implementation.
+Implementation is **locally validated and ready for user-run deployment**.
+See [local validation](VALIDATION.md) for evidence and unrun cloud gates.
+No resources were deployed during implementation. Actual federation/OBO,
+certificate issuance, connector availability, and authorization isolation must
+be verified in your tenant; local checks cannot certify them.
 
 The commands below are user-run. Azure CLI sign-in does not automatically grant
 Entra application administration, consent privileges, or Power Platform access.
@@ -34,7 +36,7 @@ filesystem protection. Do not expose the backend or disable incoming MCP auth.
 ## Local checks first
 
 ```sh
-npm install
+npm ci
 npm run validate
 npm run smoke
 ```
@@ -55,8 +57,8 @@ npm run demo -- render --sample
 
 The static validator explicitly excludes Helm/chart/schema/runtime tests; it
 must not be treated as a substitute for the complete validation commands.
-The lockfile currently retains this environment's Azure Artifacts feed URLs;
-fresh installs need access to that feed until a public-registry change is approved.
+The lockfile uses public npm registry URLs; installation does not require this
+development environment's package feed.
 
 Sample outputs under `.demo/sample` are not deployable state and cannot be used
 by the cloud commands.
@@ -153,7 +155,15 @@ npm run demo -- identity --name copilotmcp
 
 Do not blindly rerun `deploy` after editing Bicep: `deleteAll` can delete resources
 removed from the template during an update. Review the template and current
-stack resource list first.
+stack resource list first. Updating an existing owned stack requires explicit
+confirmation:
+
+```sh
+npm run demo -- deploy --name copilotmcp --confirm copilotmcp
+```
+
+The script supplies Azure CLI's noninteractive confirmation only after its own
+ownership and update-confirmation checks pass.
 
 ## 3. Grant reviewed delegated consent
 
@@ -201,6 +211,11 @@ After staging succeeds, request a production-trusted certificate:
 npm run demo -- workload --name copilotmcp --production
 npm run demo -- verify --name copilotmcp
 ```
+
+Staging and production use different issuer names and ACME account secrets.
+Promotion changes the Certificate's issuer reference to trigger reissuance;
+the script waits for a Ready condition matching its current generation rather
+than accepting the previous staging certificate.
 
 `verify` checks trusted HTTPS, rejection of missing/malformed credentials, and
 external OAuth protected-resource metadata. It does **not** prove OBO.
@@ -354,6 +369,10 @@ kubectl --kubeconfig .demo/copilotmcp/kubeconfig -n azure-mcp get certificate,ce
 
 - **Pod fails:** inspect startup logs and events; confirm projected token mount,
   SA client ID, pod label, file permissions, and pinned image compatibility.
+  The .NET bundle needs executable writable `/tmp` storage and
+  `DOTNET_BUNDLE_EXTRACT_BASE_DIR=/tmp/.net`; keep the root filesystem read-only.
+  Ephemeral ASP.NET DataProtection-key warnings can occur with this disposable
+  configuration; it does not provide persistent keys or multi-replica sessions.
 - **AADSTS/consent error:** verify issuer (including trailing slash), subject,
   audience, client/server app IDs, downstream permissions, and admin consent.
 - **HTTPS metadata says HTTP:** inspect trusted ingress forwarding and compare

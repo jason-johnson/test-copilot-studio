@@ -101,6 +101,26 @@ export function template(text, values) {
   });
 }
 
+export function validateMetadata(metadata, endpoint, tenant) {
+  const expected = new URL(endpoint);
+  const resource = new URL(metadata.resource);
+  const expectedIssuer = `https://login.microsoftonline.com/${tenant}/v2.0`;
+  if (resource.origin !== expected.origin || resource.pathname !== expected.pathname
+    || resource.search || resource.hash
+    || !metadata.authorization_servers?.some(issuer => issuer.replace(/\/$/, '') === expectedIssuer)) {
+    throw new Error(`External OAuth metadata does not match endpoint/tenant: ${JSON.stringify({
+      resource: metadata.resource, authorization_servers: metadata.authorization_servers,
+    })}`);
+  }
+}
+
+export function certificateReady(certificate, issuer) {
+  return certificate.spec?.issuerRef?.name === issuer
+    && certificate.status?.conditions?.some(condition => condition.type === 'Ready'
+      && condition.status === 'True'
+      && condition.observedGeneration === certificate.metadata.generation) === true;
+}
+
 export function render(state, directory) {
   const required = ['tenant', 'server', 'client', 'outputs', 'email'];
   for (const key of required) if (!state[key]) throw new Error(`State missing ${key}; deploy/configure identity first.`);
@@ -112,6 +132,7 @@ export function render(state, directory) {
     PUBLIC_IP_NAME: state.outputs.publicIpName,
     MCP_IMAGE: versions.mcpImage,
     EMAIL: state.email,
+    ISSUER_NAME: state.production ? 'azure-mcp-production' : 'azure-mcp-staging',
     ACME_SERVER: state.production
       ? 'https://acme-v02.api.letsencrypt.org/directory'
       : 'https://acme-staging-v02.api.letsencrypt.org/directory',
@@ -247,12 +268,16 @@ export function runtime(options, execute = run) {
     }
     const stack = resource('stack', 'sub', 'list').find(item => item.name === state.name);
     if (stack && stack.tags?.owner !== state.owner) throw new Error('Refusing to overwrite an unrelated deployment stack.');
+    if (stack && options.confirm !== state.name) {
+      throw new Error(`Updating a stack can delete removed resources; review it and pass --confirm ${state.name}.`);
+    }
     const result = resource('stack', 'sub', 'create', '--name', state.name, '--location', state.location,
       '--template-file', join(root, 'infra/main.bicep'), '--action-on-unmanage', 'deleteAll',
-      '--deny-settings-mode', 'none', '--tags', `owner=${state.owner}`,
+      '--deny-settings-mode', 'none', '--yes', '--tags', `owner=${state.owner}`,
       '--parameters', `name=${state.name}`, `location=${state.location}`, `userA=${state['user-a'] ?? ''}`,
       `userB=${state['user-b'] ?? ''}`, `vmSize=${state['vm-size'] ?? 'Standard_D2s_v5'}`, `nodeCount=${state.nodes ?? '1'}`);
-    state.outputs = Object.fromEntries(Object.entries(result.properties.outputs).map(([key, value]) => [key, value.value]));
+    if (!result.outputs) throw new Error('Deployment stack response has no outputs; inspect the stack before continuing.');
+    state.outputs = Object.fromEntries(Object.entries(result.outputs).map(([key, value]) => [key, value.value]));
     save();
     identity();
     render(state, directory);
@@ -301,7 +326,7 @@ export function runtime(options, execute = run) {
     });
     console.log('Connector callback and secretless federation configured.');
   }
-  function workload() {
+  async function workload() {
     connect();
     if (!state.outputs) throw new Error('Run deploy first.');
     if (options.production) state.production = true;
@@ -318,7 +343,14 @@ export function runtime(options, execute = run) {
     kube('apply', '-f', join(directory, 'workload.yaml'));
     kube('rollout', 'status', 'deployment/azure-mcp', '-n', namespace, '--timeout=300s');
     kube('apply', '-f', join(directory, 'https.yaml'));
-    kube('wait', '--for=condition=Ready', 'certificate/azure-mcp', '-n', namespace, '--timeout=600s');
+    const issuer = state.production ? 'azure-mcp-production' : 'azure-mcp-staging';
+    let ready = false;
+    for (let attempt = 0; attempt < 120; attempt++) {
+      const certificate = JSON.parse(kube('get', 'certificate', 'azure-mcp', '-n', namespace, '-o', 'json'));
+      if (certificateReady(certificate, issuer)) { ready = true; break; }
+      await new Promise(resolve => setTimeout(resolve, 5000));
+    }
+    if (!ready) throw new Error(`Certificate did not become ready for the current ${issuer} generation within 600s.`);
     console.log(`Certificate ready (${state.production ? 'trusted production CA' : 'STAGING: not trusted by Copilot Studio'}).`);
     console.log(`Endpoint: https://${state.outputs.fqdn}/`);
   }
@@ -338,8 +370,7 @@ export function runtime(options, execute = run) {
     const response = await fetch(`${url}.well-known/oauth-protected-resource`, { signal: AbortSignal.timeout(30000) });
     if (!response.ok) throw new Error(`Protected resource metadata HTTP ${response.status}.`);
     const metadata = await response.json();
-    if (!metadata.resource?.startsWith(url) || !metadata.authorization_servers?.some(
-      issuer => issuer.includes(state.tenant))) throw new Error('External OAuth metadata does not match HTTPS endpoint/tenant.');
+    validateMetadata(metadata, url, state.tenant);
     console.log('Trusted HTTPS, invalid/missing-token rejection, and external OAuth metadata passed.');
     console.log('Delegated OBO and two-user authorization tests remain manual: see docs/RUNBOOK.md.');
   }
@@ -349,7 +380,7 @@ export function runtime(options, execute = run) {
     const stack = resource('stack', 'sub', 'list').find(item => item.name === state.name);
     if (stack) {
       if (stack.tags?.owner !== state.owner) throw new Error('Deployment stack ownership mismatch; refusing deletion.');
-      console.log(JSON.stringify(stack.properties.resources, null, 2));
+      console.log(JSON.stringify(stack.resources, null, 2));
       resource('stack', 'sub', 'delete', '--name', state.name, '--action-on-unmanage', 'deleteAll', '--yes');
     }
     const groups = resource('group', 'list');

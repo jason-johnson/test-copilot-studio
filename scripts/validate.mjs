@@ -37,10 +37,13 @@ try {
   }
   run('docker', ['run', ...dockerMount, `ghcr.io/yannh/kubeconform:${versions.kubeconform}`,
     '-strict', '-summary', '-kubernetes-version', versions.kubernetesSchema,
+    '-skip', 'CustomResourceDefinition',
     '-schema-location', 'default', '-schema-location',
     `https://raw.githubusercontent.com/datreeio/CRDs-catalog/${versions.crdSchemas}/{{.Group}}/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json`,
     '.demo/sample/workload.yaml', '.demo/sample/https.yaml',
     '.demo/sample/traefik-chart.yaml', '.demo/sample/cert-manager-chart.yaml'], { stdio: 'inherit' });
+  console.log('Vendor CustomResourceDefinition definitions are excluded: upstream Kubernetes schemas omit that kind.');
+  console.log('Authored Certificate and ClusterIssuer resources are validated against the pinned CRD catalog.');
   const compiled = JSON.parse(readFileSync(join(directory, 'main.json'), 'utf8'));
   if (compiled.$schema !== 'https://schema.management.azure.com/schemas/2018-05-01/subscriptionDeploymentTemplate.json#') {
     throw new Error('Expected subscription-scoped compiled template.');

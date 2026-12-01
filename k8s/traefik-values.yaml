@@ -26,10 +26,9 @@ ports:
         readTimeout: 0s
         writeTimeout: 0s
         idleTimeout: 300s
-logs:
-  general:
-    level: WARN
-  access:
-    enabled: false
+log:
+  level: WARN
+accessLog:
+  enabled: false
 api:
   dashboard: false

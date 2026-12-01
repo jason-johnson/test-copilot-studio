@@ -1,11 +1,12 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
+import { get } from 'node:http';
 import { createInterface } from 'node:readline';
 import { loadAll } from 'js-yaml';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { root, run, sampleState, template, versions } from './lib.mjs';
+import { root, run, sampleState, template, validateMetadata, versions } from './lib.mjs';
 
 const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
 const name = `azure-mcp-local-${process.pid}`;
@@ -21,7 +22,7 @@ try {
   const env = container.env.flatMap(item => ['--env', `${item.name}=${item.value}`]);
   run('docker', ['run', '--detach', '--name', name, '--read-only', '--cap-drop', 'ALL',
     '--security-opt', 'no-new-privileges', '--user', `${spec.securityContext.runAsUser}:${spec.securityContext.runAsGroup}`,
-    '--tmpfs', '/tmp:rw,noexec,nosuid,size=256m', '-p', '127.0.0.1::8080',
+    '--tmpfs', '/tmp:rw,nosuid,size=256m', '-p', '127.0.0.1::8080',
     ...env, versions.mcpImage, ...container.args]);
   httpStarted = true;
   const inspection = JSON.parse(run('docker', ['inspect', name]))[0];
@@ -31,32 +32,48 @@ try {
   let ready = false;
   for (let attempt = 0; attempt < 60; attempt++) {
     try {
-      const response = await fetch(url, { signal: AbortSignal.timeout(1000) });
-      if (response.status === 401) { ready = true; break; }
+      const response = await fetch(url, {
+        method: 'POST', redirect: 'manual', signal: AbortSignal.timeout(1000),
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'initialize', params: {} }),
+      });
+      if (response.status === 401) { await response.body?.cancel(); ready = true; break; }
       await response.body?.cancel();
     } catch (error) {
-      if (error.cause?.code !== 'ECONNREFUSED' && error.name !== 'TimeoutError' && error.cause?.code !== 'UND_ERR_SOCKET') throw error;
+      if (!['ECONNREFUSED', 'ECONNRESET', 'UND_ERR_SOCKET'].includes(error.cause?.code) && error.name !== 'TimeoutError') throw error;
     }
     await delay(500);
   }
   if (!ready) throw new Error(`Container did not become ready:\n${run('docker', ['logs', name], { combinedOutput: true })}`);
   for (const token of ['', 'not-a-token']) {
     const response = await fetch(url, {
-      method: 'POST', signal: AbortSignal.timeout(10000),
+      method: 'POST', redirect: 'manual', signal: AbortSignal.timeout(10000),
       headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
       body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'initialize', params: {} }),
     });
     assert.equal(response.status, 401);
     await response.body?.cancel();
   }
-  const metadataResponse = await fetch(`${url}.well-known/oauth-protected-resource`, {
-    headers: { 'X-Forwarded-Proto': 'https', 'X-Forwarded-Host': sampleState().outputs.fqdn },
-    signal: AbortSignal.timeout(10000),
+  const metadataText = await new Promise((resolve, reject) => {
+    const request = get(`${url}.well-known/oauth-protected-resource`, {
+      headers: { 'X-Forwarded-Proto': 'https', Host: sampleState().outputs.fqdn },
+    }, response => {
+      if (response.statusCode !== 200) {
+        response.resume();
+        reject(new Error(`Metadata returned HTTP ${response.statusCode}.`));
+        return;
+      }
+      let text = '';
+      response.setEncoding('utf8');
+      response.on('data', chunk => { text += chunk; });
+      response.on('end', () => resolve(text));
+      response.on('error', reject);
+    });
+    request.setTimeout(10000, () => request.destroy(new Error('Metadata request timed out.')));
+    request.on('error', reject);
   });
-  assert.equal(metadataResponse.status, 200);
-  const metadata = await metadataResponse.json();
-  assert.equal(metadata.resource, `https://${sampleState().outputs.fqdn}/`);
-  assert.ok(metadata.authorization_servers.some(issuer => issuer.includes(sampleState().tenant)));
+  const metadata = JSON.parse(metadataText);
+  validateMetadata(metadata, `https://${sampleState().outputs.fqdn}/`, sampleState().tenant);
   console.log('PASS: pinned image starts non-root/read-only; HTTP rejects missing/invalid tokens; proxy metadata is HTTPS.');
 
   // Discovery only, no Azure credentials mounted and no container network.
@@ -97,7 +114,9 @@ try {
   assert.ok(tools.some(tool => tool.name === 'storage_blob_container_get'));
   console.log(`PASS: MCP initialize/tools/list expose ${tools.length} read-only Storage tools offline.`);
 } catch (error) {
-  console.error(error.message);
+  console.error(error.stack);
+  if (error.cause) console.error(error.cause);
+  if (httpStarted) console.error(run('docker', ['logs', name], { combinedOutput: true }));
   process.exitCode = 1;
 } finally {
   if (stdio) {

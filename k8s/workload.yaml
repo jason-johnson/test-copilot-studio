@@ -86,6 +86,8 @@ spec:
               value: Production
             - name: ASPNETCORE_URLS
               value: http://+:8080
+            - name: DOTNET_BUNDLE_EXTRACT_BASE_DIR
+              value: /tmp/.net
             - name: AzureAd__Instance
               value: https://login.microsoftonline.com/
             - name: AzureAd__TenantId

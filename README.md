@@ -11,28 +11,27 @@ An on-demand, read-only Storage demo using:
 - An Azure-provided public hostname and automated TLS; no custom DNS.
 - A Power Platform custom connector with per-user connections and managed identity.
 
-**Status: implementation in progress, not deployment-ready.** Static checks
-pass; local container startup still needs confirmation and additional container
-validation is blocked by tool permissions. No cloud resources have been deployed. See the exact
-[validation results and resume checklist](docs/VALIDATION.md).
+**Status: locally validated and ready for user-run deployment.** Bicep, chart,
+schema, lifecycle, and pinned-container smoke checks pass. No cloud resources
+have been deployed; real OBO, tenant policies, and two-user isolation still need
+cloud acceptance testing. See the [validation evidence](docs/VALIDATION.md).
 
 - [Plan and cloud acceptance tracker](PLAN.md)
 - [Deployment, Copilot Studio setup, testing, and teardown runbook](docs/RUNBOOK.md)
 
-Local tests (using already installed dependencies):
+Install and run the complete local checks:
 
 ```sh
-npm test
-npm run validate:static
-npm run demo -- render --sample
-```
-
-After resolving the validation blockers:
-
-```sh
-npm install
+npm ci
 npm run validate
 npm run smoke
+```
+
+Without Docker, run the explicitly limited static checks and sample rendering:
+
+```sh
+npm run validate:static
+npm run demo -- render --sample
 ```
 
 No command deploys on installation or test. Cloud changes require explicitly

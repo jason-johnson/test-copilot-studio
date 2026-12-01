@@ -5,8 +5,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { loadAll } from 'js-yaml';
 import {
-  assertTarget, federation, render, root, run, runtime, sampleState, scopeId,
-  serverAppBody, template, validateOptions, versions, writeJson,
+  assertTarget, certificateReady, federation, render, root, run, runtime, sampleState, scopeId,
+  serverAppBody, template, validateMetadata, validateOptions, versions, writeJson,
 } from '../scripts/lib.mjs';
 
 const account = {
@@ -57,7 +57,22 @@ test('render produces matching identity, protected backend, read-only tools, and
   assert.ok(https.includes('acme-staging-v02'));
   state.production = true;
   render(state, directory);
-  assert.ok(readFileSync(join(directory, 'https.yaml'), 'utf8').includes('https://acme-v02.'));
+  const productionHttps = loadAll(readFileSync(join(directory, 'https.yaml'), 'utf8'));
+  assert.equal(productionHttps[0].spec.acme.server, 'https://acme-v02.api.letsencrypt.org/directory');
+  assert.equal(productionHttps[1].spec.issuerRef.name, productionHttps[0].metadata.name);
+  assert.notEqual(productionHttps[0].metadata.name, loadAll(https)[0].metadata.name);
+});
+
+test('certificate promotion cannot pass using a stale staging-generation Ready condition', () => {
+  const certificate = {
+    metadata: { generation: 2 },
+    spec: { issuerRef: { name: 'azure-mcp-production' } },
+    status: { conditions: [{ type: 'Ready', status: 'True', observedGeneration: 1 }] },
+  };
+  assert.equal(certificateReady(certificate, 'azure-mcp-production'), false);
+  certificate.status.conditions[0].observedGeneration = 2;
+  assert.equal(certificateReady(certificate, 'azure-mcp-production'), true);
+  assert.equal(certificateReady(certificate, 'azure-mcp-staging'), false);
 });
 
 test('template rejects missing data and safely escapes runtime strings', () => {
@@ -65,6 +80,21 @@ test('template rejects missing data and safely escapes runtime strings', () => {
   const text = template('value: "${VALUE}"', { VALUE: 'a"\nb: injected' });
   assert.equal(loadAll(text)[0].value, 'a"\nb: injected');
   assert.throws(() => render({ ...sampleState(), server: undefined }, '/unused'), /missing server/);
+});
+
+test('OAuth metadata accepts equivalent root URLs but rejects mismatched origin, path, or issuer', () => {
+  const endpoint = 'https://sample.eastus2.cloudapp.azure.com/';
+  const metadata = {
+    resource: endpoint.slice(0, -1),
+    authorization_servers: [`https://login.microsoftonline.com/${account.tenantId}/v2.0`],
+  };
+  validateMetadata(metadata, endpoint, account.tenantId);
+  for (const resource of ['http://sample.eastus2.cloudapp.azure.com', `${endpoint}other`, 'https://other.example/']) {
+    assert.throws(() => validateMetadata({ ...metadata, resource }, endpoint, account.tenantId), /does not match/);
+  }
+  assert.throws(() => validateMetadata({
+    ...metadata, authorization_servers: [`https://attacker.example/${account.tenantId}/v2.0`],
+  }, endpoint, account.tenantId), /does not match/);
 });
 
 test('server uses delegated permissions and direct projected-token federation, no app-only roles', () => {
@@ -175,6 +205,57 @@ test('cloud failure propagates rather than reporting deployment success', async 
   }, { email: 'operator@example.com' });
   await assert.rejects(fixture.app.deploy(), /QuotaExceeded/);
   assert.ok(!JSON.parse(readFileSync(join(fixture.directory, 'state.json'))).outputs);
+});
+
+test('deploy saves stack outputs and owned app IDs and renders the user-run connector', async t => {
+  const fixture = mockRuntime(t, (_, args) => {
+    if (args[0] === 'group') return false;
+    if (args[0] === 'stack' && args[2] === 'list') return [];
+    if (args[0] === 'stack' && args[2] === 'create') {
+      assert.ok(args.includes('--yes'));
+      assert.ok(args.includes('deleteAll'));
+      return {
+        outputs: Object.fromEntries(Object.entries(sampleState().outputs).map(([key, value]) => [key, { value }])),
+      };
+    }
+    const url = args[args.indexOf('--url') + 1];
+    const method = args[args.indexOf('--method') + 1];
+    if (method === 'GET') return { value: [] };
+    if (method === 'POST' && url.endsWith('/applications')) {
+      const body = JSON.parse(readFileSync(args[args.indexOf('--body') + 1].slice(1)));
+      return body.displayName.endsWith('-client') ? sampleState().client : sampleState().server;
+    }
+    if (method === 'POST' || method === 'PATCH') return null;
+    throw new Error(`Unexpected command ${args.join(' ')}`);
+  }, { email: 'operator@example.com' });
+  await fixture.app.deploy();
+  const saved = JSON.parse(readFileSync(join(fixture.directory, 'state.json')));
+  assert.equal(saved.server.id, sampleState().server.id);
+  assert.equal(saved.outputs.fqdn, sampleState().outputs.fqdn);
+  assert.ok(existsSync(join(fixture.directory, 'connector.yaml')));
+});
+
+test('updating an owned stack requires explicit confirmation before its deleteAll operation', async t => {
+  const fixture = mockRuntime(t, (_, args) => {
+    if (args[0] === 'group') return false;
+    if (args[0] === 'stack' && args[2] === 'list') {
+      return [{ name: fixture.name, tags: { owner: `copilot-mcp-demo:${account.id}:${fixture.name}` } }];
+    }
+    throw new Error('Unexpected mutation');
+  }, { email: 'operator@example.com' });
+  await assert.rejects(fixture.app.deploy(), /Updating a stack can delete/);
+  assert.ok(!fixture.calls.some(call => call.args.includes('create')));
+});
+
+test('destroy stops on residual node resources before deleting Entra identities', async t => {
+  const fixture = mockRuntime(t, (_, args) => {
+    if (args[0] === 'stack') return [];
+    if (args[0] === 'group') return [{ name: sampleState().outputs.nodeResourceGroup }];
+    throw new Error('Unexpected Entra mutation');
+  }, { outputs: sampleState().outputs });
+  const app = runtime({ name: fixture.name, confirm: fixture.name }, fixture.execute);
+  await assert.rejects(app.destroy(), /Resource groups remain/);
+  assert.ok(!fixture.calls.some(call => call.args[0] === 'rest'));
 });
 
 test('saved tenant mismatch blocks cloud operations even when login is valid', t => {
