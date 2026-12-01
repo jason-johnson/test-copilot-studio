@@ -3,15 +3,22 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, readFileSync, rmSync, existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { parseAllDocuments } from 'yaml';
+import { loadAll } from 'js-yaml';
 import {
-  assertTarget, federation, render, root, runtime, sampleState, scopeId,
+  assertTarget, federation, render, root, run, runtime, sampleState, scopeId,
   serverAppBody, template, validateOptions, versions, writeJson,
 } from '../scripts/lib.mjs';
 
 const account = {
   id: sampleState().subscription, tenantId: sampleState().tenant, environmentName: 'AzureCloud',
 };
+
+test('command runner supports inherited output and captures stderr diagnostics without hiding failures', () => {
+  assert.equal(run(process.execPath, ['-e', ''], { stdio: 'inherit' }), '');
+  assert.equal(run(process.execPath, ['-e', 'process.stderr.write("startup failure")'], { combinedOutput: true }), 'startup failure');
+  assert.equal(run(process.execPath, ['-e', ''], { json: true }), null);
+  assert.throws(() => run(process.execPath, ['-e', 'process.exit(2)']), /failed \(2\)/);
+});
 
 function fixture(t) {
   const directory = mkdtempSync(join(tmpdir(), 'copilot-mcp-test-'));
@@ -23,7 +30,7 @@ test('render produces matching identity, protected backend, read-only tools, and
   const directory = fixture(t);
   const state = sampleState();
   render(state, directory);
-  const docs = parseAllDocuments(readFileSync(join(directory, 'workload.yaml'), 'utf8')).map(doc => doc.toJSON());
+  const docs = loadAll(readFileSync(join(directory, 'workload.yaml'), 'utf8'));
   const deployment = docs.find(doc => doc.kind === 'Deployment');
   const serviceAccount = docs.find(doc => doc.kind === 'ServiceAccount');
   const container = deployment.spec.template.spec.containers[0];
@@ -56,7 +63,7 @@ test('render produces matching identity, protected backend, read-only tools, and
 test('template rejects missing data and safely escapes runtime strings', () => {
   assert.throws(() => template('host: "${FQDN}"', {}), /Missing template/);
   const text = template('value: "${VALUE}"', { VALUE: 'a"\nb: injected' });
-  assert.equal(parseAllDocuments(text)[0].toJSON().value, 'a"\nb: injected');
+  assert.equal(loadAll(text)[0].value, 'a"\nb: injected');
   assert.throws(() => render({ ...sampleState(), server: undefined }, '/unused'), /missing server/);
 });
 

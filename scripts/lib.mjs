@@ -2,7 +2,7 @@ import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { parseAllDocuments } from 'yaml';
+import { loadAll } from 'js-yaml';
 
 export const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 export const versions = JSON.parse(readFileSync(join(root, 'config/versions.json'), 'utf8'));
@@ -17,7 +17,7 @@ export const storagePermission = {
   resourceAccess: [{ id: '03e0da56-190b-40ad-a80c-ea378c433f7f', type: 'Scope' }],
 };
 
-export function run(command, args, { json = false, ...options } = {}) {
+export function run(command, args, { json = false, combinedOutput = false, ...options } = {}) {
   const result = spawnSync(command, args, {
     encoding: 'utf8', maxBuffer: 32 * 1024 * 1024, ...options,
   });
@@ -25,8 +25,10 @@ export function run(command, args, { json = false, ...options } = {}) {
   if (result.status !== 0) {
     throw new Error(`${command} failed (${result.status}):\n${result.stderr || result.stdout}`);
   }
+  if (json && result.stdout === null) throw new Error(`${command}: JSON output requires captured stdout.`);
   // Graph PATCH/DELETE and several Azure commands legitimately have no response body.
-  return json ? (result.stdout.trim() ? JSON.parse(result.stdout) : null) : result.stdout.trim();
+  const output = `${result.stdout ?? ''}${combinedOutput ? result.stderr ?? '' : ''}`.trim();
+  return json ? (output ? JSON.parse(output) : null) : output;
 }
 
 export function writeJson(path, data) {
@@ -122,9 +124,7 @@ export function render(state, directory) {
     ['connector/openapi.yaml', 'connector.yaml'],
   ]) {
     const text = template(readFileSync(join(root, source), 'utf8'), values);
-    for (const document of parseAllDocuments(text)) {
-      if (document.errors.length) throw new Error(`Invalid rendered ${source}: ${document.errors.join(', ')}`);
-    }
+    loadAll(text, undefined, { filename: source });
     writeFileSync(join(directory, target), text, { mode: 0o600 });
   }
   writeJson(join(directory, 'connector-settings.json'), {

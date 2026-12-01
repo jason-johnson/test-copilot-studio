@@ -19,9 +19,11 @@ test it, remove it when finished, and recreate it later from the same repository
 ## Implementation status (2026-12-01)
 
 Implementation has started but is **not deployment-ready**. Azure/GitHub
-authentication, Bicep compilation/lint, OpenAPI validation, and 11 focused tests
-passed. The local MCP startup smoke test failed; further container validation
-and a patched dependency update were blocked by tool permissions.
+authentication, Bicep compilation/lint, OpenAPI validation, and 12 focused tests
+passed. The local MCP startup smoke test failed; runtime confirmation and
+further container validation remain blocked by tool permissions. The vulnerable
+duplicate parser was removed in favor of the already-installed parser, with
+matching manifest/lockfile and no package installation.
 
 See [validation evidence and resume checklist](docs/VALIDATION.md) and the
 [operator runbook](docs/RUNBOOK.md). No Azure, Entra, Power Platform, or live
@@ -32,7 +34,8 @@ Kubernetes deployment/consent/cleanup actions were executed.
 - [x] Implement direct assertion-file federation, ownership tracking, and deploy/verify/destroy entry points.
 - [x] Add Kubernetes, ingress/TLS, connector artifacts, and operator instructions.
 - [x] Pass isolated lifecycle/safety tests, Bicep compilation/lint, and OpenAPI validation.
-- [ ] Resolve dependency-update permission blocker and update the lockfile.
+- [x] Remove the duplicate vulnerable parser and reconcile the lockfile without installing packages.
+- [ ] Resolve lockfile-registry portability permissions if fresh installs lack the configured feed access.
 - [ ] Diagnose/fix local MCP container startup and pass smoke checks.
 - [ ] Obtain permission for and pass Helm rendering and Kubernetes/CRD schema checks.
 - [ ] Complete local handoff and optionally commit/push verified changes.

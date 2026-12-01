@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { createInterface } from 'node:readline';
-import { parseAllDocuments } from 'yaml';
+import { loadAll } from 'js-yaml';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { root, run, sampleState, template, versions } from './lib.mjs';
@@ -12,21 +12,21 @@ const name = `azure-mcp-local-${process.pid}`;
 let httpStarted = false;
 let stdio;
 try {
-  const documents = parseAllDocuments(template(readFileSync(join(root, 'k8s/workload.yaml'), 'utf8'), {
+  const documents = loadAll(template(readFileSync(join(root, 'k8s/workload.yaml'), 'utf8'), {
     SERVER_CLIENT_ID: sampleState().server.appId,
     TENANT_ID: sampleState().tenant, MCP_IMAGE: versions.mcpImage,
-  })).map(document => document.toJSON());
+  }));
   const spec = documents.find(document => document.kind === 'Deployment').spec.template.spec;
   const container = spec.containers[0];
   const env = container.env.flatMap(item => ['--env', `${item.name}=${item.value}`]);
   run('docker', ['run', '--detach', '--name', name, '--read-only', '--cap-drop', 'ALL',
-    '--security-opt', 'no-new-privileges', '--user', '1654:1654',
+    '--security-opt', 'no-new-privileges', '--user', `${spec.securityContext.runAsUser}:${spec.securityContext.runAsGroup}`,
     '--tmpfs', '/tmp:rw,noexec,nosuid,size=256m', '-p', '127.0.0.1::8080',
     ...env, versions.mcpImage, ...container.args]);
   httpStarted = true;
   const inspection = JSON.parse(run('docker', ['inspect', name]))[0];
   const bindings = inspection.NetworkSettings.Ports['8080/tcp'];
-  if (!bindings?.length) throw new Error(`Container ${inspection.State.Status}; no port binding:\n${run('docker', ['logs', name])}`);
+  if (!bindings?.length) throw new Error(`Container ${inspection.State.Status}; exit ${inspection.State.ExitCode}; no port binding:\n${run('docker', ['logs', name], { combinedOutput: true })}`);
   const url = `http://127.0.0.1:${bindings[0].HostPort}/`;
   let ready = false;
   for (let attempt = 0; attempt < 60; attempt++) {
@@ -39,7 +39,7 @@ try {
     }
     await delay(500);
   }
-  if (!ready) throw new Error(`Container did not become ready:\n${run('docker', ['logs', name])}`);
+  if (!ready) throw new Error(`Container did not become ready:\n${run('docker', ['logs', name], { combinedOutput: true })}`);
   for (const token of ['', 'not-a-token']) {
     const response = await fetch(url, {
       method: 'POST', signal: AbortSignal.timeout(10000),

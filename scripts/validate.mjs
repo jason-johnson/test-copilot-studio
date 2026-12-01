@@ -1,7 +1,7 @@
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
-import { parseAllDocuments } from 'yaml';
+import { loadAll } from 'js-yaml';
 import SwaggerParser from '@apidevtools/swagger-parser';
 import { render, root, run, sampleState, versions } from './lib.mjs';
 
@@ -17,6 +17,11 @@ try {
     run(process.execPath, ['--check', join(root, `scripts/${script}.mjs`)]);
   }
   await SwaggerParser.validate(join(directory, 'connector.yaml'));
+  if (process.argv.includes('--static')) {
+    console.log('PASS: static checks only (tests, script syntax, Bicep build/lint, OpenAPI).');
+    console.log('NOT RUN: Helm rendering, Kubernetes/CRD schemas, MCP runtime, or cloud tests.');
+    process.exit(0);
+  }
   const dockerMount = ['--rm', '-v', `${root}:/repo:ro`, '-w', '/repo'];
   for (const [release, chart, repo, version, values] of [
     ['traefik', 'traefik', 'https://traefik.github.io/charts', versions.traefikChart,
@@ -27,9 +32,7 @@ try {
     const text = run('docker', ['run', ...dockerMount, 'alpine/helm:4.0.0',
       'template', release, chart, '--repo', repo, '--version', version,
       '--kube-version', versions.kubernetesSchema, ...values]);
-    for (const document of parseAllDocuments(text)) {
-      if (document.errors.length) throw new Error(`Invalid chart YAML: ${document.errors.join(', ')}`);
-    }
+    loadAll(text);
     writeFileSync(join(directory, `${release}-chart.yaml`), text);
   }
   run('docker', ['run', ...dockerMount, `ghcr.io/yannh/kubeconform:${versions.kubeconform}`,

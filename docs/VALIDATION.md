@@ -10,7 +10,8 @@ Date: 2026-12-01. **Not deployment-ready yet. No cloud resources were changed.**
 - Installed Bicep CLI 0.49.2 compiled the subscription template and modules
   without diagnostics; separate lint passed.
 - Generated connector OpenAPI passed Swagger Parser validation.
-- Eleven isolated Node tests passed: rendering/escaping, delegated identity
+- Twelve isolated Node tests passed: command output/diagnostic capture,
+  rendering/escaping, delegated identity
   contract, target guards, deletion confirmation, unrelated-group rejection,
   idempotent app lookup, saved partial identity state, and failure propagation.
 - The pinned MCP container's `--help` and Storage container-read CLI help ran
@@ -30,19 +31,36 @@ Date: 2026-12-01. **Not deployment-ready yet. No cloud resources were changed.**
    Pinned Helm chart rendering and Kubernetes/CRD schema checks therefore have
    **not** run. Explicit authorization to execute those validation images is
    needed before resuming.
-3. Initial dependency installation found a moderate advisory in `yaml` 2.8.2
-   (GHSA-48c2-rrv3-qjmp). The manifest now requests patched `yaml` 2.9.1, but a
-   permission check blocked installing the update. The installed package and
-   lockfile still reflect 2.8.2. Obtain approval, run `npm install`, and rerun
-   all local checks before handoff. Do not use `npm ci` until the lockfile is updated.
+3. The dependency-installation blocker is resolved without another installation:
+   removed the duplicate `yaml` dependency and reused the already-installed
+   `js-yaml` 4.3.2 parser used by Swagger Parser. Manifest and lockfile agree.
+   The obsolete `yaml` copy may remain as unused, ignored local installation
+   residue, but is no longer imported or declared.
+4. The initial install populated lockfile URLs from this environment's Azure
+   Artifacts npm feed. Changing them to public npm URLs was denied by a tool
+   permission check. Fresh installations may therefore require access to that
+   feed. A network dependency audit was also denied and was not retried.
+
+The static validator initially failed after its inherited-output test subprocess
+completed, because the command runner tried to trim uncaptured stdout. This is
+fixed and covered by a regression test. `npm run validate:static` now passes;
+it explicitly reports the container/chart/schema/runtime checks as unrun.
+
+Read-only inspection of a stopped image established that its `mcp` account is
+UID/GID 1000, not the base image's unused UID 1654. The workload and smoke test
+now use the actual account. Smoke-test diagnostics now capture stderr and the
+container exit code. These are corrections, not proof that startup succeeds:
+runtime confirmation is still blocked.
 
 No dependency-installation or container-execution permission denial was bypassed.
 An approval question could not be answered because the user was unavailable.
 
 ## Resume checklist
 
-- [ ] Obtain explicit approval for the local dependency update and validation containers.
-- [ ] Update the dependency lockfile and confirm the advisory is resolved.
+- [x] Remove the vulnerable duplicate parser using the already-installed parser;
+  reconcile manifest and lockfile without installing packages.
+- [x] Repair the static validation runner and pass all 12 tests/build/lint/OpenAPI checks.
+- [ ] Obtain explicit approval for validation containers and any required lockfile registry changes.
 - [ ] Diagnose and fix local MCP startup; improve captured diagnostics as needed.
 - [ ] Run `npm run validate` and `npm run smoke` successfully.
 - [ ] Resolve actual chart/schema/runtime findings; update tests and this report.

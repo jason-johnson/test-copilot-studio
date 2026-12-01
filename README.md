@@ -11,9 +11,9 @@ An on-demand, read-only Storage demo using:
 - An Azure-provided public hostname and automated TLS; no custom DNS.
 - A Power Platform custom connector with per-user connections and managed identity.
 
-**Status: implementation in progress, not deployment-ready.** Local container
-startup failed and additional validation/dependency updates were blocked by
-tool permissions. No cloud resources have been deployed. See the exact
+**Status: implementation in progress, not deployment-ready.** Static checks
+pass; local container startup still needs confirmation and additional container
+validation is blocked by tool permissions. No cloud resources have been deployed. See the exact
 [validation results and resume checklist](docs/VALIDATION.md).
 
 - [Plan and cloud acceptance tracker](PLAN.md)
@@ -23,6 +23,7 @@ Local tests (using already installed dependencies):
 
 ```sh
 npm test
+npm run validate:static
 npm run demo -- render --sample
 ```
 

@@ -49,8 +49,14 @@ credentials. Its offline stdio phase lists tools but never calls Azure.
 For sample configuration without authentication or Docker:
 
 ```sh
+npm run validate:static
 npm run demo -- render --sample
 ```
+
+The static validator explicitly excludes Helm/chart/schema/runtime tests; it
+must not be treated as a substitute for the complete validation commands.
+The lockfile currently retains this environment's Azure Artifacts feed URLs;
+fresh installs need access to that feed until a public-registry change is approved.
 
 Sample outputs under `.demo/sample` are not deployable state and cannot be used
 by the cloud commands.
