@@ -48,7 +48,7 @@ The legacy `unitedstates` value remains in state for compatibility. Confirmed re
 augment saved state without replacing ownership or bypassing uncertain-create
 guards. North America allows US or Canada placement.
 
-**Current user-run blocker:** Power Platform rejected the Sandbox create because
+**Provisioning blocker:** Power Platform rejected the Sandbox create because
 the caller lacks an environment-creation license entitlement. A tenant admin must
 verify an eligible assigned license/service plan or an applicable service-admin
 exemption, available Dataverse capacity, and environment-creation policy.
@@ -56,6 +56,15 @@ Azure subscription permissions do not satisfy these requirements. No automatic
 license purchase, role assignment, or switch to an expiring trial is implemented.
 First-time connector managed-identity setup, agent-tool attachment, tenant
 permissions, and per-user sign-in remain explicit gates.
+
+**Teardown status:** the user ran Azure cleanup. Subsequent read-only checks
+confirmed the deployment stack and matching demo resource groups, including the
+recorded AKS node group, are absent. PAC reports no visible environments.
+Cleanup remains incomplete: both demo Entra app registrations and their service
+principals still exist, have no Entra owners, and deletion was denied. The
+script's ownership tags are tracking markers, not directory permissions.
+An authorized Entra application administrator must finish identity cleanup;
+retain local state until this is verified. The assistant performed no deletions.
 
 See [validation evidence](docs/VALIDATION.md) and the
 [operator runbook](docs/RUNBOOK.md). No Azure, Entra, Power Platform, or live

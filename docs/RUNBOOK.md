@@ -664,6 +664,20 @@ App deletion removes its federation/credentials; check consent grants if cleanup
 was interrupted. Check Azure for residual billable resources and Power Platform
 for retained capacity usage. The script does not claim that billing has stopped.
 
+If `destroy` fails with Microsoft Graph `Authorization_RequestDenied`, distinguish
+Azure cleanup from Entra cleanup: the script removes the Azure stack and checks
+resource groups before deleting applications/service principals. Verify what
+remains instead of assuming AKS is still running.
+
+The script's owner tags do not grant Entra ownership or deletion rights. An
+authorized Entra application administrator (for example, Cloud Application
+Administrator or Application Administrator) may need to remove the exact demo
+app registrations and associated enterprise applications. Verify their IDs
+against private saved state, not display names alone; preserve unrelated apps.
+This is separate from the Power Platform licensing requirement and does not
+require granting the operator Global Administrator. After authorized cleanup,
+rerun `destroy` to verify absence and finalize local state.
+
 Local generated files and kubeconfig remain ignored for audit; securely remove
 the specific `.demo/<name>` directory when no longer needed. Full redeployment
 creates/reconciles new apps and needs refreshed consent, connector settings,
