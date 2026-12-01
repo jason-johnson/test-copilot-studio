@@ -9,30 +9,68 @@ of the signed-in user, respecting that user's Azure permissions.
 Copilot Studio is Microsoft-hosted SaaS: we configure an environment, agent,
 connector, and user connections there; we do not install Copilot Studio on AKS.
 
-This is a planning document, not approval to provision resources or grant consent.
-Update checkboxes and record decisions as work proceeds.
+Autopilot is authorized to implement this plan and perform local validation
+only. The user will perform deployment. Update checkboxes and record decisions
+as work proceeds; never mark cloud acceptance tests complete based on local checks.
 
 The demo is an on-demand sandbox, not an event with a fixed date: deploy it,
 test it, remove it when finished, and recreate it later from the same repository.
+
+## Autopilot handoff: authority and completion criteria
+
+- Implement infrastructure, configuration, scripts, focused tests, and operator
+  documentation. Committing to the working branch and pushing that branch is
+  allowed; do not include unrelated working-tree changes.
+- Do not deploy, update, or delete Azure, Entra, Kubernetes, or Power Platform
+  resources. Do not assign roles, grant consent, create credentials, request
+  certificates, or run live end-to-end tests during this implementation.
+- The user will sign in with Azure CLI before starting Autopilot. Read the
+  selected subscription and tenant using `az account show` when needed; support
+  explicit overrides and display the resolved target in deployment commands.
+  An authenticated CLI is not authorization to deploy.
+- Validate locally using Bicep build/lint, manifest/schema checks, script syntax
+  checks, and focused tests with mocked cloud commands where appropriate.
+  Do not invoke live deployment validation or a live Kubernetes cluster.
+- Keep cloud-only gates below as operator-run deployment checkpoints. Implement
+  the later phases using a documented, source-supported authentication design;
+  unresolved runtime feasibility must be explicit, not disguised as validation.
+- Prefer secretless credentials for both the MCP server and connector.
+  If a supported secretless path cannot be established, document the exact
+  limitation and stop that credential decision for discussion. Do not silently
+  introduce a client secret or certificate credential.
+- Preview/beta Azure MCP releases are acceptable. Pin the selected image and
+  document the release's limitations; do not use a floating `latest` tag.
+- No budget approval or scheduled demo date is required for implementation.
+  Keep the sandbox minimal and removable without adding budget-management scope.
+- Deliver a local-validation report plus precise user-run deployment, consent,
+  Copilot Studio setup, verification, and cleanup steps. Clearly label unrun
+  cloud tests and any remaining manual steps; do not fabricate solution exports.
+
+The Power Platform environment is the container in Microsoft's SaaS platform
+that holds the Copilot Studio agent, custom connector, and user connections.
+It is not another AKS workload. Let the user select an existing suitable
+environment during setup; its ID is not a blocker for local implementation.
 
 ## Decisions and open questions
 
 | Item | Decision / status |
 | --- | --- |
-| Demo | Read-only Azure Storage discovery; two users with different permissions |
+| Demo | Read-only Azure Storage discovery; existing tenant users, with two selected for permission-isolation testing |
 | Infrastructure as code | Bicep deployed through Azure deployment stacks; Kubernetes manifests for the workload |
 | Hosting | New AKS deployment; Azure MCP container in a pod |
 | Endpoint | Public HTTPS, protected by Microsoft Entra OAuth |
 | Initial channel | Copilot Studio test chat; publishing to another channel is separate scope |
 | Access prerequisites | User reports Azure, Entra, and Copilot Studio prerequisites are available; verify effective permissions in phase 0 |
 | Tenant model | Proposed: one tenant for users, apps, Azure, and Power Platform |
-| Subscription / region | Subscription TBD; default to East US 2 (`eastus2`), subject to quota and regional availability |
-| Power Platform environment | TBD; confirm environment permissions, capacity, and DLP policy |
+| Subscription / region | Resolve subscription/tenant from the user's signed-in Azure CLI, with explicit overrides; default region `eastus2` |
+| Power Platform environment | User selects an existing suitable Copilot Studio environment at setup time; verify permissions, capacity, and DLP policy then |
 | DNS / TLS | No custom domain or DNS zone; Azure-provided public hostname with automated trusted TLS; validate issuance early |
-| Cost / lifetime | Deploy/test/delete on demand; no fixed demo or deletion date; budget, cluster size, and resource owner TBD |
+| Cost / lifetime | Deploy/test/delete on demand; no fixed demo/deletion date or budget prerequisite; use a minimal cluster |
 | Teardown | Subscription-scoped deployment stack owns dedicated demo resource groups; separate Entra and Power Platform cleanup |
-| Connector credentials | Prefer connector-managed identity/federation if available; otherwise explicitly approve a short-lived client secret |
-| MCP release | TBD: pin a tested OBO-capable image tag and digest; record any preview/beta dependency |
+| Connector credentials | Secretless managed identity/federation preferred; secrets are a discussion-only fallback, not approved for implementation |
+| MCP release | Preview/beta acceptable; select and pin an OBO-capable image tag/digest; cloud verification remains user-run |
+| Certificate contact | User-supplied contact email is available; accept it as a runtime parameter rather than hardcoding personal contact details |
+| Demo accounts | Use existing tenant accounts; do not create special demo users or modify their existing roles |
 | Owners / demo date | Owner TBD; no scheduled demo date |
 
 ## On-demand deployment and teardown
@@ -112,8 +150,10 @@ incoming token and uses it as the user assertion for the downstream exchange.
    during OBO. Prefer AKS workload identity and federation, subject to the
    compatibility gate below. It must not replace the user as the identity used
    for demo resource access.
-4. **Demo users**: receive distinct, narrowly scoped Azure RBAC assignments.
-   OAuth consent permits delegation; it does not grant Azure resource access.
+4. **Demo users**: existing tenant users retain their existing permissions.
+   Optional explicit role assignments apply only to new demo scopes and are
+   performed by the user during deployment. OAuth consent permits delegation;
+   it does not grant Azure resource access.
 5. **AKS infrastructure identities**: cluster, kubelet, and ingress identities
    have infrastructure duties only, separate from the MCP server credential.
 
@@ -135,20 +175,29 @@ Before completing the full agent experience:
   assumed to consume a projected Kubernetes service-account token.
 - Prove either the supported AKS -> managed identity -> server-app federation
   chain or a supported direct workload-federation credential for the server app.
-- If neither works with the selected image, stop and discuss a supported
-  certificate credential or a server-version change. Do not silently substitute
-  app-only authentication or change hosting to Container Apps.
+- If neither works with the selected image, document the blocker and discuss a
+  server-version change or credential fallback before implementing that fallback.
+  Do not silently substitute app-only authentication or change hosting to Container Apps.
 - Verify one delegated Azure tool call succeeds and another is denied according
   to the user's RBAC, before investing in the full demo polish.
+
+These runtime checks are performed by the user after implementation, not by
+Autopilot. Before the first OBO test, deploy the minimal synthetic Storage
+fixtures and select existing users with known effective permissions as described
+in phase 3. Do not defer those prerequisites until after the OBO gate.
 
 ## Work tracker
 
 `[ ]` pending; `[x]` complete. Record blockers beneath the affected item.
+Cloud actions describe the eventual user-run workflow: Autopilot implements
+their tooling/instructions and leaves execution unchecked. Local completion
+does not depend on performing those cloud actions.
 
 ### Phase 0 - Confirm prerequisites and boundaries
 
-- [ ] Record subscription, tenant, resource naming, owner, and budget; validate
-  East US 2 quota/availability. Keep region parameterized for an explicitly agreed fallback.
+- [ ] Resolve subscription/tenant from Azure CLI and define resource naming;
+  provide a user-run preflight for East US 2 quota/availability. Keep region
+  parameterized for an explicitly agreed fallback; budget is not a prerequisite.
 - [ ] Confirm subscription-scope deployment-stack permissions and permissions
   to create/delete the dedicated resource groups; agree the on-demand teardown workflow.
 - [ ] Confirm Azure resource-creation permissions and permission to assign demo RBAC roles.
@@ -157,14 +206,17 @@ Before completing the full agent experience:
   not grant Entra administration rights.
 - [ ] Confirm Copilot Studio/Power Apps licensing, capacity, environment access,
   custom-connector permissions, DLP policy, and availability of MCP tooling.
-- [ ] Confirm both demo users can access the environment and test chat, without
-  relying on shared maker credentials or production accounts.
+- [ ] Document selecting existing tenant users and verifying their environment,
+  test-chat access, and effective Azure RBAC. Do not create dedicated accounts
+  or use shared maker credentials.
 - [ ] Validate an Azure-provided public-IP hostname with automated HTTP-01 TLS
   issuance and a currently supported AKS ingress. No custom domain or DNS zone.
 - [ ] Confirm local tooling: Azure CLI/Bicep, kubectl, and the selected manifest
   deployment tooling. Add Power Platform tooling only if needed for export/import.
 
-**Exit:** prerequisites verified; deployment parameters and demo boundaries agreed.
+**Implementation exit:** parameter handling, prerequisite checks, and operator
+instructions exist and pass applicable local checks.
+**User-run exit:** cloud prerequisites verified and deployment target confirmed.
 
 ### Phase 1 - Define and validate the authentication contract
 
@@ -184,17 +236,20 @@ Depends on phase 0.
 - [ ] Select and validate the AKS server-credential chain described above.
   Record each federation issuer, subject, and audience; distinguish Kubernetes
   service-account federation from managed-identity-to-server-app federation.
+- [ ] Include the minimal phase 3 Storage fixtures and existing-user access
+  preflight in the initial deployment used for OBO validation.
 - [ ] Verify token/audience and credential compatibility using a minimal
   deployed pod and a supported MCP client before completing later phases.
   Reuse this deployment in phase 2 rather than building a throwaway second stack.
 
-**Exit:** successful user-delegated Azure call from an AKS-hosted MCP server,
+**User-run exit:** successful user-delegated Azure call from an AKS-hosted MCP server,
 with a documented credential chain. Block subsequent integration if this fails.
 
 ### Phase 2 - Make the Azure and AKS deployment reproducible
 
-Infrastructure work needed for phase 1 can proceed after phase 0; finalizing
-the workload configuration depends on phase 1.
+Infrastructure work needed for phase 1 can proceed after phase 0. Local
+implementation uses the phase 1 source-supported design; cloud verification
+of the final workload configuration remains a user-run gate.
 
 - [ ] Create parameterized Bicep for the demo resource group, AKS, networking,
   required identities, public endpoint resources, and monitoring.
@@ -235,17 +290,23 @@ the workload configuration depends on phase 1.
 **Exit:** reproducible AKS deployment, healthy pod, trusted HTTPS endpoint, and
 working OBO with no app-only fallback or demo-data RBAC granted to the MCP identity.
 
-### Phase 3 - Prepare controlled demo resources and users
+### Phase 3 - Prepare controlled demo resources and select existing users
 
-Depends on phase 0 and the tool/API choices from phase 1.
+Depends on phase 0 and the tool/API choices from phase 1, not on completion of
+its runtime gate. Include the minimum fixtures/access checks in the initial OBO
+deployment; this phase does not create tenant users.
 
 - [ ] Create synthetic Storage resources in isolated demo resource groups.
-- [ ] Define an access matrix, preferably one permitted resource group per
-  user, with neither user authorized to read the other's resource.
+- [ ] Define an access matrix for selected existing tenant users, preferably
+  with distinct permitted demo scopes. Accept user object IDs as parameters;
+  no special accounts are required and tenant membership alone grants no Azure access.
 - [ ] Assign management-plane Reader only at the required scopes. Add Storage
   data-plane reader roles only if the selected tools actually read blob data.
 - [ ] Check inherited roles and group memberships: a subscription-wide Reader
   or Owner assignment would invalidate the intended denied-access demonstration.
+- [ ] If selected users already have broad access, report that the denial
+  scenario cannot be proven with them. Have the user select another existing
+  account; do not remove existing roles or manufacture a passing result.
 - [ ] Verify each user's allowed and denied operations directly against the
   same Azure API before testing through MCP; wait for RBAC propagation.
 - [ ] Select one exact cross-scope read that reliably returns an authorization
@@ -272,8 +333,10 @@ alternative only after validating equivalent authentication and per-user behavio
   as documented in the Azure MCP OBO guide. Verify these values against the
   deployed app's identifier URI and accepted token audience.
 - [ ] Configure connector-managed identity and its client-app federated
-  credential if available. Otherwise approve, securely configure, and track
-  expiration/deletion of a short-lived client secret. Never commit credentials.
+  credential if available. If unavailable, explain the limitation and request
+  a credential decision before adding a secret-based fallback. A connector
+  client secret authenticates the connector app, not the user, and is separate
+  from the MCP server's credential for its downstream OBO exchange.
 - [ ] Copy the generated connector redirect URI into the client app's Web
   redirect URIs exactly; complete consent and establish the user connection.
 - [ ] Add the connector/MCP tool to the agent and verify tool discovery.
@@ -308,6 +371,10 @@ Depends on phase 4.
   outputs, recovery steps, and teardown. Keep live tokens/secrets out of evidence.
 
 ## Acceptance tests
+
+The following are user-run cloud acceptance tests, not Autopilot's local
+completion criteria. Local checks can validate artifacts, but cannot prove OBO,
+trusted certificate issuance, tenant policy compatibility, or full teardown.
 
 | Test | Required result |
 | --- | --- |
@@ -367,12 +434,12 @@ Deleting an Azure resource group does not remove Entra or Power Platform objects
 | Risk | Mitigation / stop condition |
 | --- | --- |
 | Selected server credential configuration is incompatible with AKS | Phase 1 is a go/no-go gate; explicitly agree any credential/version change |
-| OBO-capable image is preview/beta | Record exact release and limitations; approve demo use before deployment |
+| OBO-capable image is preview/beta | Preview use is accepted; pin and record the exact release and limitations |
 | Tenant policy blocks consent, connectors, or user connections | Validate in phase 0 with the appropriate administrators |
 | Managed identity accidentally becomes the data-access identity | No demo-data roles for the MCP identity; require two-user denial tests |
 | User permissions look identical due to inheritance | Verify effective RBAC and direct API behavior before agent testing |
 | Proxy breaks OAuth metadata or streaming | Validate external scheme/host, header handling, methods, and timeout behavior |
-| Cost or quota blocks AKS | Validate East US 2 quota and budget; destroy the sandbox when finished testing |
+| Quota or availability blocks AKS | Provide user-run East US 2 preflight and an explicit region override; destroy the sandbox when finished testing |
 | Azure-hostname certificate issuance fails or is rate-limited | Validate HTTP-01 early, use CA staging while iterating, and surface issuance failures |
 | Teardown leaves objects outside stack ownership | Track Entra/Power Platform IDs, AKS-generated resources, and partial-deployment outputs; verify full lifecycle |
 
