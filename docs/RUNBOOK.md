@@ -15,8 +15,8 @@ Entra application administration, consent privileges, or Power Platform access.
 
 - Node.js 22+, npm, Azure CLI 2.74+, installed Bicep CLI, kubectl, and Helm 3/4.
   Docker is needed only for the local validation/smoke commands.
-- Azure public cloud subscription with East US 2 AKS quota for
-  `Standard_D2s_v5`, resource-creation permissions, subscription deployment-stack
+- Azure public cloud subscription with East US 2 AKS quota for two
+  `Standard_D4s_v6` nodes (eight vCPUs total), resource-creation permissions, subscription deployment-stack
   permissions, and permission to assign Azure roles.
 - Permission to create/manage Entra apps and service principals and an
   administrator able to grant delegated ARM and Storage consent.
@@ -80,8 +80,16 @@ operations are tenant-scoped, not resource-group scoped. No `azd auth` is needed
 Review the printed vCPU quota and AKS versions. Check SKU availability with:
 
 ```sh
-az vm list-skus --location eastus2 --size Standard_D2s_v5 --all --output table
+az vm list-skus --location eastus2 --size Standard_D4s_v6 --all \
+  --query "[].{Name:name,Restrictions:restrictions}" --output json
 ```
+
+Check the restrictions, not just whether a SKU is listed: `--all` includes
+restricted sizes. The default is two `Standard_D4s_v6` nodes. Current
+[AKS system-pool requirements](https://learn.microsoft.com/azure/aks/use-system-pools#system-and-user-node-pools)
+specify at least four vCPUs per VM and two system nodes. Use `--vm-size` to
+select another eligible size; `--nodes` accepts two or three. SKU eligibility,
+regional capacity, and available family/total-vCPU quotas are separate checks.
 
 Also verify effective role-assignment/stack/Entra permissions and the chosen
 Power Platform environment. The preflight does not certify administrator
@@ -148,6 +156,13 @@ nonzero with its error; it is not treated as a successful deployment.
   `az stack sub show --name <name>` and its deployment error. The stack is still
   the owner of its managed resources; use the teardown process rather than
   deleting random resources.
+- If AKS reports that a VM size is not allowed, choose an eligible size from its
+  response and check quota. For the reported East US 2 restriction on
+  `Standard_D2s_v5`, `Standard_D4s_v6` is an allowed four-vCPU alternative.
+  Repeat your original deploy command, retaining email and user IDs, and add
+  `--vm-size Standard_D4s_v6 --nodes 2`. If the failed attempt left an owned
+  stack, review it and add `--confirm copilotmcp` (or your exact demo name).
+  Do not delete the local state or create a different stack just to retry.
 
 ```sh
 npm run demo -- identity --name copilotmcp

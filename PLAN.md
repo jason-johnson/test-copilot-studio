@@ -19,12 +19,15 @@ test it, remove it when finished, and recreate it later from the same repository
 ## Implementation status (2026-12-01)
 
 Implementation is **locally validated and ready for user-run deployment**.
-Azure/GitHub authentication, 17 focused tests, Bicep compilation/lint, OpenAPI,
+Azure/GitHub authentication, 18 focused tests, Bicep compilation/lint, OpenAPI,
 pinned Helm rendering, and Kubernetes/CRD schemas passed (58 valid resources;
 six upstream vendor CRD definitions explicitly skipped). The pinned MCP image
 starts non-root/read-only, rejects missing/invalid tokens, reports HTTPS proxy
 metadata, and exposes five read-only Storage tools offline. These checks do
 not prove live federation/OBO, TLS issuance, or tenant-policy compatibility.
+The first user-run deployment was rejected for an unavailable VM size. The
+default is now two `Standard_D4s_v6` system nodes (four vCPUs each); retry with
+quota/capacity checks remains a user-run gate.
 
 See [validation evidence](docs/VALIDATION.md) and the
 [operator runbook](docs/RUNBOOK.md). No Azure, Entra, Power Platform, or live

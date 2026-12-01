@@ -214,6 +214,8 @@ test('deploy saves stack outputs and owned app IDs and renders the user-run conn
     if (args[0] === 'stack' && args[2] === 'create') {
       assert.ok(args.includes('--yes'));
       assert.ok(args.includes('deleteAll'));
+      assert.ok(args.includes('vmSize=Standard_D4s_v6'));
+      assert.ok(args.includes('nodeCount=2'));
       return {
         outputs: Object.fromEntries(Object.entries(sampleState().outputs).map(([key, value]) => [key, { value }])),
       };
@@ -233,6 +235,22 @@ test('deploy saves stack outputs and owned app IDs and renders the user-run conn
   assert.equal(saved.server.id, sampleState().server.id);
   assert.equal(saved.outputs.fqdn, sampleState().outputs.fqdn);
   assert.ok(existsSync(join(fixture.directory, 'connector.yaml')));
+});
+
+test('deploy forwards an explicit eligible VM size and node count and rejects a single system node', async t => {
+  const fixture = mockRuntime(t, (_, args) => {
+    if (args[0] === 'group') return false;
+    if (args[0] === 'stack' && args[2] === 'list') return [];
+    if (args[0] === 'stack' && args[2] === 'create') {
+      assert.ok(args.includes('vmSize=Standard_D4as_v6'));
+      assert.ok(args.includes('nodeCount=3'));
+      throw new Error('Stopped at mocked deployment');
+    }
+    throw new Error(`Unexpected command ${args.join(' ')}`);
+  }, { email: 'operator@example.com' });
+  const app = runtime({ name: fixture.name, 'vm-size': 'Standard_D4as_v6', nodes: '3' }, fixture.execute);
+  await assert.rejects(app.deploy(), /Stopped at mocked deployment/);
+  assert.throws(() => runtime({ name: fixture.name, nodes: '1' }, fixture.execute), /--nodes must be 2-3/);
 });
 
 test('updating an owned stack requires explicit confirmation before its deleteAll operation', async t => {

@@ -54,7 +54,7 @@ export function validateOptions(options) {
   if (options.email && !/^[^\s@"\\]+@[^\s@"\\]+\.[^\s@"\\]+$/.test(options.email)) {
     throw new Error('Invalid --email.');
   }
-  if (options.nodes && !/^[1-3]$/.test(options.nodes)) throw new Error('--nodes must be 1-3.');
+  if (options.nodes && !/^[2-3]$/.test(options.nodes)) throw new Error('--nodes must be 2-3 for the system pool.');
 }
 
 export function assertTarget(state, account) {
@@ -275,7 +275,7 @@ export function runtime(options, execute = run) {
       '--template-file', join(root, 'infra/main.bicep'), '--action-on-unmanage', 'deleteAll',
       '--deny-settings-mode', 'none', '--yes', '--tags', `owner=${state.owner}`,
       '--parameters', `name=${state.name}`, `location=${state.location}`, `userA=${state['user-a'] ?? ''}`,
-      `userB=${state['user-b'] ?? ''}`, `vmSize=${state['vm-size'] ?? 'Standard_D2s_v5'}`, `nodeCount=${state.nodes ?? '1'}`);
+      `userB=${state['user-b'] ?? ''}`, `vmSize=${state['vm-size'] ?? 'Standard_D4s_v6'}`, `nodeCount=${state.nodes ?? '2'}`);
     if (!result.outputs) throw new Error('Deployment stack response has no outputs; inspect the stack before continuing.');
     state.outputs = Object.fromEntries(Object.entries(result.outputs).map(([key, value]) => [key, value.value]));
     save();

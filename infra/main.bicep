@@ -5,10 +5,10 @@ targetScope = 'subscription'
 @description('Lowercase alphanumeric demo name. Never point this stack at shared groups.')
 param name string = 'copilotmcp'
 param location string = 'eastus2'
-param vmSize string = 'Standard_D2s_v5'
-@minValue(1)
+param vmSize string = 'Standard_D4s_v6'
+@minValue(2)
 @maxValue(3)
-param nodeCount int = 1
+param nodeCount int = 2
 @description('Optional existing tenant user object IDs, one per demo scope. No users are created.')
 param userA string = ''
 param userB string = ''

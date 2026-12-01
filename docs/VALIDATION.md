@@ -14,11 +14,13 @@ This is not evidence of a successful deployed OBO flow.
 - `npm audit --package-lock-only`, using the environment's configured registry,
   reported **zero vulnerabilities**. A separate public npm audit request failed
   its TLS handshake; TLS verification was not disabled.
-- `npm run validate` passed:
-  - **17 isolated Node tests**, including lifecycle failure propagation,
+- `npm run validate` passed; `npm run validate:static` was rerun after the
+  VM-size/node-count fix:
+  - **18 isolated Node tests**, including lifecycle failure propagation,
     ownership/target guards, app reconciliation, partial-state recovery,
     successful mocked deployment, destructive-update confirmation, residual
-    resource cleanup guards, OAuth metadata, and staging-certificate promotion.
+    resource cleanup guards, VM-size/node-count selection, OAuth metadata, and
+    staging-certificate promotion.
   - Script syntax and connector OpenAPI validation.
   - Bicep CLI 0.49.2 compilation and lint without diagnostics.
   - Rendering of pinned Traefik 43.0.0 and cert-manager v1.21.3 charts.
@@ -60,6 +62,11 @@ Versions and immutable image/schema references are in
 - Stack response handling follows Azure CLI's flattened outputs. Existing-stack
   updates require exact-name confirmation before the noninteractive deleteAll
   operation; unrelated resources are never adopted.
+- A later user-run deployment was rejected because `Standard_D2s_v5` was not
+  allowed in the selected subscription/region. Defaults now use two
+  `Standard_D4s_v6` nodes, matching the current system-pool minimums and a size
+  in that error's allowed list. CLI and Bicep reject fewer than two nodes.
+  Local static checks were rerun; a successful cloud retry remains unverified.
 
 Ephemeral ASP.NET DataProtection-key warnings are expected for the disposable
 read-only-home configuration. Persistent keys and multi-replica session behavior

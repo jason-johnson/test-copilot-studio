@@ -10,7 +10,8 @@ Cloud changes, USER RUN ONLY: deploy, identity, consent, workload, connector, de
 
 Common: --name copilotmcp --subscription <UUID> --tenant <UUID>
 Deploy: --location eastus2 --email <contact> [--user-a <object-id> --user-b <object-id>]
-        [--vm-size Standard_D2s_v5 --nodes 1]
+        [--vm-size Standard_D4s_v6 --nodes 2]
+        Existing-stack updates also require --confirm <exact-demo-name>
 Workload: --production (otherwise use untrusted ACME staging first)
 Connector: --redirect-uri <https-uri> --issuer <https-issuer> --subject <value> --audience <value>
 Destroy: --confirm <exact-demo-name> (review stack resources and .demo/<name>/state.json first)
