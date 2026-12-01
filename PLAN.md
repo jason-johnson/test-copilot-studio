@@ -47,6 +47,13 @@ only `--macro-region north-america`, not the mutually exclusive `--region`.
 The legacy `unitedstates` value remains in state for compatibility. Confirmed retries
 augment saved state without replacing ownership or bypassing uncertain-create
 guards. North America allows US or Canada placement.
+
+**Current user-run blocker:** Power Platform rejected the Sandbox create because
+the caller lacks an environment-creation license entitlement. A tenant admin must
+verify an eligible assigned license/service plan or an applicable service-admin
+exemption, available Dataverse capacity, and environment-creation policy.
+Azure subscription permissions do not satisfy these requirements. No automatic
+license purchase, role assignment, or switch to an expiring trial is implemented.
 First-time connector managed-identity setup, agent-tool attachment, tenant
 permissions, and per-user sign-in remain explicit gates.
 
@@ -274,6 +281,9 @@ never satisfy a cloud gate.
   not grant Entra administration rights.
 - [ ] Confirm Copilot Studio/Power Apps licensing, capacity, environment access,
   custom-connector permissions, DLP policy, and availability of MCP tooling.
+  Blocked: user-run Sandbox creation reports that the caller has no license
+  allowing environment creation. Resolve the entitlement/admin-exemption check
+  before retrying; retain at least 1 GB of available Dataverse database capacity.
 - [x] Document selecting existing tenant users and verifying their environment,
   test-chat access, and effective Azure RBAC. Do not create dedicated accounts
   or use shared maker credentials.

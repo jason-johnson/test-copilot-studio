@@ -29,6 +29,9 @@ Entra application administration, consent privileges, or Power Platform access.
   (`pac`), permission to create/delete a dedicated Sandbox environment with
   Dataverse, and sufficient licensed database capacity (normally at least 1 GB
   free for a new Sandbox). Azure CLI/subscription permissions do not grant these.
+  The caller also needs an environment-creation license entitlement, unless an
+  applicable Power Platform/Dynamics 365 service-admin exemption applies.
+  That exemption does not remove Dataverse capacity or agent-use licensing needs.
   An existing environment is no longer required when using `platform-up`.
 - An email for ACME certificate contact; pass your supplied email with `--email`.
   It is stored only in ignored local state and the deployed issuer, not source.
@@ -554,6 +557,27 @@ acquired test tokens from an approved client; do not paste them into shell
 arguments. Those tests are manual and not automatically passed by `verify`.
 
 ## Troubleshooting
+
+**`The user does not have a license that allows environment creation`:**
+Power Platform has rejected the caller's creation entitlement, not an AKS or
+region setting. Have a tenant administrator review the account's assigned
+licenses/service plans in the [Microsoft 365 admin center](https://admin.microsoft.com)
+and verify available Dataverse database capacity and environment-creation policy
+in the [Power Platform admin center](https://admin.powerplatform.microsoft.com).
+Azure subscription Owner and ordinary Microsoft 365 licensing are not sufficient.
+
+Microsoft [documents an environment-creation license exemption for service
+administrators](https://learn.microsoft.com/en-us/power-platform/admin/create-environment#who-can-create-environments),
+including Power Platform and Dynamics 365 admins, for Sandbox creation (not
+standard trials). If you already hold such a role, verify it is active and that PAC
+is authenticated as the intended account. Do not assign a broad admin role merely
+to work around licensing. Sandbox creation still requires at least 1 GB of free
+Dataverse database capacity; using the agent requires its own applicable licenses.
+
+After the administrator resolves the entitlement, check `pac admin list` and
+any pending provisioning operations before retrying `platform-up --retry-create`.
+The script does not purchase licenses, assign admin roles, or silently change
+the Sandbox into an expiring trial/developer environment.
 
 If creation reports `macroRegion 'unitedstates' is not valid` or
 `Must provide only one of --region or --macro-region or neither`, update this
