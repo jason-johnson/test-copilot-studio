@@ -1,0 +1,184 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtempSync, readFileSync, rmSync, existsSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { parseAllDocuments } from 'yaml';
+import {
+  assertTarget, federation, render, root, runtime, sampleState, scopeId,
+  serverAppBody, template, validateOptions, versions, writeJson,
+} from '../scripts/lib.mjs';
+
+const account = {
+  id: sampleState().subscription, tenantId: sampleState().tenant, environmentName: 'AzureCloud',
+};
+
+function fixture(t) {
+  const directory = mkdtempSync(join(tmpdir(), 'copilot-mcp-test-'));
+  t.after(() => rmSync(directory, { recursive: true, force: true }));
+  return directory;
+}
+
+test('render produces matching identity, protected backend, read-only tools, and HTTPS contract', t => {
+  const directory = fixture(t);
+  const state = sampleState();
+  render(state, directory);
+  const docs = parseAllDocuments(readFileSync(join(directory, 'workload.yaml'), 'utf8')).map(doc => doc.toJSON());
+  const deployment = docs.find(doc => doc.kind === 'Deployment');
+  const serviceAccount = docs.find(doc => doc.kind === 'ServiceAccount');
+  const container = deployment.spec.template.spec.containers[0];
+  assert.equal(serviceAccount.metadata.annotations['azure.workload.identity/client-id'], state.server.appId);
+  assert.equal(deployment.spec.template.metadata.labels['azure.workload.identity/use'], 'true');
+  assert.equal(deployment.spec.replicas, 1);
+  assert.ok(container.image.includes('@sha256:'));
+  assert.ok(container.args.includes('--read-only'));
+  assert.ok(container.args.includes('--disable-caching'));
+  assert.ok(container.args.includes('UseOnBehalfOf'));
+  assert.ok(!container.args.includes('--dangerously-disable-http-incoming-auth'));
+  const env = Object.fromEntries(container.env.map(entry => [entry.name, entry.value]));
+  assert.equal(env.AzureAd__ClientCredentials__0__SourceType, 'SignedAssertionFilePath');
+  assert.equal(env.AzureAd__ClientCredentials__0__SignedAssertionFileDiskPath, '/var/run/secrets/azure/tokens/azure-identity-token');
+  assert.ok(!Object.keys(env).some(name => /secret/i.test(name)));
+  const policy = docs.find(doc => doc.kind === 'NetworkPolicy');
+  assert.equal(policy.spec.ingress[0].from[0].namespaceSelector.matchLabels['kubernetes.io/metadata.name'], 'ingress');
+  assert.ok(policy.spec.egress[1].to[0].ipBlock.except.includes('169.254.0.0/16'));
+  const settings = JSON.parse(readFileSync(join(directory, 'connector-settings.json')));
+  assert.equal(settings.clientId, state.client.appId);
+  assert.equal(settings.resourceUrl, state.server.appId);
+  assert.equal(settings.enableOnBehalfOfLogin, true);
+  const https = readFileSync(join(directory, 'https.yaml'), 'utf8');
+  assert.ok(https.includes('acme-staging-v02'));
+  state.production = true;
+  render(state, directory);
+  assert.ok(readFileSync(join(directory, 'https.yaml'), 'utf8').includes('https://acme-v02.'));
+});
+
+test('template rejects missing data and safely escapes runtime strings', () => {
+  assert.throws(() => template('host: "${FQDN}"', {}), /Missing template/);
+  const text = template('value: "${VALUE}"', { VALUE: 'a"\nb: injected' });
+  assert.equal(parseAllDocuments(text)[0].toJSON().value, 'a"\nb: injected');
+  assert.throws(() => render({ ...sampleState(), server: undefined }, '/unused'), /missing server/);
+});
+
+test('server uses delegated permissions and direct projected-token federation, no app-only roles', () => {
+  const body = serverAppBody('demo', 'owner');
+  assert.ok(body.requiredResourceAccess.every(permission => permission.resourceAccess.every(access => access.type === 'Scope')));
+  assert.equal(body.api.oauth2PermissionScopes[0].id, scopeId);
+  assert.equal(body.signInAudience, 'AzureADMyOrg');
+  assert.deepEqual(federation('https://issuer/'), {
+    name: 'aks-azure-mcp', issuer: 'https://issuer/',
+    subject: 'system:serviceaccount:azure-mcp:azure-mcp',
+    audiences: ['api://AzureADTokenExchange'],
+    description: 'Projected AKS service-account assertion for the MCP server OBO credential.',
+  });
+  assert.throws(() => federation('http://issuer/'), /HTTPS/);
+});
+
+test('target and input guards reject dangerous paths, wrong subscriptions/tenants, and invalid principals', () => {
+  for (const name of ['../other', 'Demo', 'a', 'name-with-dashes']) {
+    assert.throws(() => validateOptions({ name }), /--name/);
+  }
+  assert.throws(() => validateOptions({ name: 'demo', email: 'bad\nmail' }), /email/);
+  assert.throws(() => validateOptions({ name: 'demo', 'user-a': 'not-an-object-id' }), /UUID/);
+  assert.throws(() => validateOptions({ name: 'demo', 'user-a': account.id, 'user-b': account.id }), /different/);
+  assert.throws(() => assertTarget({ sample: true }, account), /Sample/);
+  assert.throws(() => assertTarget({ subscription: 'other' }, account), /Subscription/);
+  assert.throws(() => assertTarget({ tenant: 'other' }, account), /Tenant/);
+  assert.throws(() => assertTarget({}, { ...account, environmentName: 'AzureUSGovernment' }), /public cloud/);
+});
+
+function mockRuntime(t, responses, initial = {}) {
+  const name = `test${process.pid}${Math.floor(Math.random() * 10000)}`;
+  const directory = join(root, '.demo', name);
+  const state = { name, ...initial };
+  writeJson(join(directory, 'state.json'), state);
+  t.after(() => rmSync(directory, { recursive: true, force: true }));
+  const calls = [];
+  const execute = (command, args) => {
+    calls.push({ command, args });
+    if (args[0] === 'account' && args[1] === 'show') return account;
+    return responses(command, args, calls);
+  };
+  return { app: runtime({ name }, execute), calls, directory, name, execute };
+}
+
+test('destroy requires exact confirmation before any mutation', async t => {
+  const { app, calls } = mockRuntime(t, () => { throw new Error('Unexpected non-account command'); });
+  await assert.rejects(app.destroy(), /requires --confirm/);
+  assert.ok(calls.every(call => call.args[0] === 'account'));
+});
+
+test('deploy refuses to adopt unrelated resource groups before stack creation', async t => {
+  const fixture = mockRuntime(t, (_, args) => {
+    if (args[0] === 'group' && args[1] === 'exists') return true;
+    if (args[0] === 'group' && args[1] === 'show') return { tags: { project: 'somebody-else' } };
+    throw new Error(`Unexpected command ${args.join(' ')}`);
+  }, { email: 'operator@example.com' });
+  await assert.rejects(fixture.app.deploy(), /unrelated resource group/);
+  assert.ok(!fixture.calls.some(call => call.args.includes('create')));
+});
+
+test('identity recovers existing tagged apps, never duplicates or creates secrets', t => {
+  let name;
+  let owner;
+  const fixture = mockRuntime(t, (_, args) => {
+    const url = args[args.indexOf('--url') + 1];
+    const method = args[args.indexOf('--method') + 1];
+    if (method === 'GET' && url.includes('displayName')) {
+      const kind = url.includes('-mcp-client') ? 'client' : 'server';
+      return { value: [{ id: `${kind}-id`, appId: `${kind}-app`, tags: [owner] }] };
+    }
+    if (method === 'GET' && url.includes('servicePrincipals')) return { value: [{ id: 'existing-principal' }] };
+    if (method === 'GET' && url.includes('federatedIdentityCredentials')) return { value: [{ id: 'fic', name: 'aks-azure-mcp' }] };
+    if (method === 'PATCH') return null;
+    throw new Error(`Unexpected ${method} ${url}`);
+  }, { outputs: sampleState().outputs });
+  name = fixture.name;
+  owner = `copilot-mcp-demo:${account.id}:${name}`;
+  fixture.app.connect();
+  fixture.app.identity();
+  fixture.app.identity();
+  assert.ok(!fixture.calls.some(call => call.args.includes('POST')));
+  assert.ok(!fixture.calls.some(call => call.args.some(arg => /password|addPassword|reset/i.test(arg))));
+  const saved = JSON.parse(readFileSync(join(fixture.directory, 'state.json')));
+  assert.equal(saved.server.id, 'server-id');
+  assert.equal(saved.client.id, 'client-id');
+});
+
+test('partial identity failure preserves newly created app ownership for retry/cleanup', t => {
+  const fixture = mockRuntime(t, (_, args) => {
+    const url = args[args.indexOf('--url') + 1];
+    const method = args[args.indexOf('--method') + 1];
+    if (method === 'GET' && url.includes('displayName')) return { value: [] };
+    if (method === 'POST' && url.endsWith('/applications')) return { id: 'created-object', appId: 'created-client' };
+    throw new Error('Graph propagation failure');
+  }, { outputs: sampleState().outputs });
+  fixture.app.connect();
+  assert.throws(() => fixture.app.identity(), /Graph propagation/);
+  const saved = JSON.parse(readFileSync(join(fixture.directory, 'state.json')));
+  assert.equal(saved.client.id, 'created-object');
+  assert.ok(saved.owner);
+});
+
+test('cloud failure propagates rather than reporting deployment success', async t => {
+  const fixture = mockRuntime(t, (_, args) => {
+    if (args[0] === 'group') return false;
+    if (args[0] === 'stack' && args[2] === 'list') return [];
+    throw new Error('QuotaExceeded');
+  }, { email: 'operator@example.com' });
+  await assert.rejects(fixture.app.deploy(), /QuotaExceeded/);
+  assert.ok(!JSON.parse(readFileSync(join(fixture.directory, 'state.json'))).outputs);
+});
+
+test('saved tenant mismatch blocks cloud operations even when login is valid', t => {
+  const fixture = mockRuntime(t, () => { throw new Error('Unexpected mutation'); }, { tenant: 'wrong' });
+  assert.throws(() => fixture.app.connect(), /Tenant differs/);
+  assert.equal(fixture.calls.length, 1);
+});
+
+test('local render and version manifest do not require cloud execution', t => {
+  const directory = fixture(t);
+  render(sampleState(), directory);
+  assert.ok(existsSync(join(directory, 'connector.yaml')));
+  assert.match(versions.mcpImage, /:4\.0\.0-beta\.11@sha256:[a-f0-9]{64}$/);
+});

@@ -1,0 +1,35 @@
+deployment:
+  replicas: 1
+providers:
+  kubernetesCRD:
+    enabled: false
+  kubernetesIngress:
+    enabled: true
+    publishedService:
+      enabled: true
+ingressClass:
+  enabled: true
+  isDefaultClass: false
+service:
+  annotations:
+    service.beta.kubernetes.io/azure-load-balancer-resource-group: "${RESOURCE_GROUP}"
+    service.beta.kubernetes.io/azure-pip-name: "${PUBLIC_IP_NAME}"
+ports:
+  web:
+    forwardedHeaders:
+      insecure: false
+  websecure:
+    forwardedHeaders:
+      insecure: false
+    transport:
+      respondingTimeouts:
+        readTimeout: 0s
+        writeTimeout: 0s
+        idleTimeout: 300s
+logs:
+  general:
+    level: WARN
+  access:
+    enabled: false
+api:
+  dashboard: false

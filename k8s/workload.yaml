@@ -1,0 +1,164 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: azure-mcp
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: azure-mcp
+  namespace: azure-mcp
+  annotations:
+    azure.workload.identity/client-id: "${SERVER_CLIENT_ID}"
+    azure.workload.identity/tenant-id: "${TENANT_ID}"
+automountServiceAccountToken: false
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: azure-mcp
+  namespace: azure-mcp
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: azure-mcp
+  template:
+    metadata:
+      labels:
+        app: azure-mcp
+        azure.workload.identity/use: "true"
+    spec:
+      serviceAccountName: azure-mcp
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1654
+        runAsGroup: 1654
+        fsGroup: 1654
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: azure-mcp
+          image: "${MCP_IMAGE}"
+          args:
+            - --transport
+            - http
+            - --outgoing-auth-strategy
+            - UseOnBehalfOf
+            - --mode
+            - all
+            - --read-only
+            - --namespace
+            - storage
+            - --disable-caching
+            - --disable-proxy-tools
+          ports:
+            - name: http
+              containerPort: 8080
+          resources:
+            requests:
+              cpu: 250m
+              memory: 512Mi
+            limits:
+              cpu: "1"
+              memory: 1Gi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          startupProbe:
+            tcpSocket:
+              port: http
+            failureThreshold: 30
+            periodSeconds: 5
+          readinessProbe:
+            tcpSocket:
+              port: http
+          livenessProbe:
+            tcpSocket:
+              port: http
+          env:
+            - name: ASPNETCORE_ENVIRONMENT
+              value: Production
+            - name: ASPNETCORE_URLS
+              value: http://+:8080
+            - name: AzureAd__Instance
+              value: https://login.microsoftonline.com/
+            - name: AzureAd__TenantId
+              value: "${TENANT_ID}"
+            - name: AzureAd__ClientId
+              value: "${SERVER_CLIENT_ID}"
+            - name: AzureAd__ClientCredentials__0__SourceType
+              value: SignedAssertionFilePath
+            - name: AzureAd__ClientCredentials__0__SignedAssertionFileDiskPath
+              value: /var/run/secrets/azure/tokens/azure-identity-token
+            - name: AZURE_MCP_COLLECT_TELEMETRY
+              value: "false"
+            - name: Logging__LogLevel__Default
+              value: Warning
+            # Only the ingress namespace can reach the backend (NetworkPolicy below).
+            - name: AZURE_MCP_DANGEROUSLY_DISABLE_HTTPS_REDIRECTION
+              value: "true"
+            - name: AZURE_MCP_DANGEROUSLY_ENABLE_FORWARDED_HEADERS
+              value: "true"
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: tmp
+          emptyDir:
+            sizeLimit: 256Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: azure-mcp
+  namespace: azure-mcp
+spec:
+  type: ClusterIP
+  selector:
+    app: azure-mcp
+  ports:
+    - name: http
+      port: 8080
+      targetPort: http
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: azure-mcp
+  namespace: azure-mcp
+spec:
+  podSelector:
+    matchLabels:
+      app: azure-mcp
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: ingress
+      ports:
+        - protocol: TCP
+          port: 8080
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+      ports:
+        - protocol: UDP
+          port: 53
+        - protocol: TCP
+          port: 53
+    - to:
+        - ipBlock:
+            cidr: 0.0.0.0/0
+            except: [10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, 169.254.0.0/16]
+      ports:
+        - protocol: TCP
+          port: 443

@@ -1,0 +1,397 @@
+# Deploy, test, and remove the demo
+
+## Status and boundaries
+
+Implementation is **not yet deployment-ready**. See [local validation](VALIDATION.md)
+for the blocked checks and failed container-startup smoke test. Resolve those
+before following the cloud steps below. No resources were deployed during implementation.
+
+The commands below are user-run. Azure CLI sign-in does not automatically grant
+Entra application administration, consent privileges, or Power Platform access.
+
+## Prerequisites
+
+- Node.js 22+, npm, Azure CLI 2.74+, installed Bicep CLI, kubectl, and Helm 3/4.
+  Docker is needed only for the local validation/smoke commands.
+- Azure public cloud subscription with East US 2 AKS quota for
+  `Standard_D2s_v5`, resource-creation permissions, subscription deployment-stack
+  permissions, and permission to assign Azure roles.
+- Permission to create/manage Entra apps and service principals and an
+  administrator able to grant delegated ARM and Storage consent.
+- Copilot Studio/Power Apps licensing, a suitable existing environment,
+  permissions to create custom connectors, and DLP policy allowing this endpoint.
+- An email for ACME certificate contact; pass your supplied email with `--email`.
+  It is stored only in ignored local state and the deployed issuer, not source.
+- Existing tenant users for the demo. Two users with different effective Azure
+  permissions are required to prove authorization isolation; tenant membership
+  alone is insufficient. No users are created by these scripts.
+
+This is a disposable public-endpoint sandbox, not a production reference.
+AKS uses local admin credentials in a private, ignored kubeconfig for simplicity.
+Do not use the generated kubeconfig on a shared machine without appropriate
+filesystem protection. Do not expose the backend or disable incoming MCP auth.
+
+## Local checks first
+
+```sh
+npm install
+npm run validate
+npm run smoke
+```
+
+`validate` compiles/lints Bicep with an already installed binary (or
+`BICEP_BIN=/absolute/path/to/bicep`), runs focused tests, validates OpenAPI,
+renders pinned Helm charts, and checks Kubernetes and cert-manager schemas.
+The container-based parts download public charts/schemas but do not deploy.
+`smoke` starts short-lived local Docker containers only, with no mounted Azure
+credentials. Its offline stdio phase lists tools but never calls Azure.
+
+For sample configuration without authentication or Docker:
+
+```sh
+npm run demo -- render --sample
+```
+
+Sample outputs under `.demo/sample` are not deployable state and cannot be used
+by the cloud commands.
+
+## 1. Select the target and preflight
+
+```sh
+az login
+az account set --subscription "<subscription-id>"
+az account show --output table
+npm run demo -- preflight --name copilotmcp
+```
+
+The CLI uses `az account show` for subscription and tenant, defaults the location
+to `eastus2`, and prints the target. `--subscription <UUID>` and `--tenant <UUID>`
+are optional checks/overrides. The active Azure CLI tenant must match: Graph
+operations are tenant-scoped, not resource-group scoped. No `azd auth` is needed.
+
+Review the printed vCPU quota and AKS versions. Check SKU availability with:
+
+```sh
+az vm list-skus --location eastus2 --size Standard_D2s_v5 --all --output table
+```
+
+Also verify effective role-assignment/stack/Entra permissions and the chosen
+Power Platform environment. The preflight does not certify administrator
+privileges or assign roles. If a provider is unregistered, register it yourself
+after reviewing the need; the preflight does not change subscription settings.
+
+## 2. Deploy infrastructure and configure secretless server identity
+
+Choose a unique 3-18 character lowercase alphanumeric demo name. Reuse that name
+on all commands. Everything in its dedicated `-infra`, `-a`, `-b`, and AKS
+node resource groups is disposable. Never add shared resources to those groups.
+
+```sh
+npm run demo -- deploy --name copilotmcp \
+  --email "<your-contact-email>" \
+  --user-a "<existing-user-a-object-id>" \
+  --user-b "<existing-user-b-object-id>"
+```
+
+User IDs are optional: omit both to provision fixtures without changing user
+access. Supplying them grants User A Reader on group A and Storage Blob Data
+Reader on account A, with corresponding assignments for B. It does not remove
+or change existing assignments. Do not give the MCP app any demo-data roles.
+
+The command:
+
+1. Resolves/records subscription, tenant, email, and deployment parameters.
+2. Refuses to adopt unrelated groups/stacks.
+3. Creates/updates a subscription-scoped deployment stack from Bicep.
+4. Creates two synthetic Storage accounts and empty private `demo` containers.
+5. Creates/reconciles tagged single-tenant client/server Entra apps and their
+   service principals, outside the stack.
+6. Exposes `api://<server-app-id>/Mcp.Tools.ReadWrite`, preauthorizes the
+   connector client, and configures delegated ARM/Storage permissions.
+7. Federates the server app directly with the AKS OIDC issuer and subject
+   `system:serviceaccount:azure-mcp:azure-mcp`, audience
+   `api://AzureADTokenExchange`.
+8. Renders deployment and connector artifacts into ignored `.demo/<name>`.
+
+The server uses Microsoft.Identity.Web 4.6.0's `SignedAssertionFilePath` with
+`SignedAssertionFileDiskPath` pointing at the workload-identity projected token.
+The service-account annotation references the **server app ID**, not a
+data-access managed identity. This is the server application's OBO credential;
+downstream Azure tokens remain delegated to each user.
+
+The selected MCP image is `4.0.0-beta.11`, pinned by registry digest in
+[versions](../config/versions.json). Its incoming auth stays enabled and its
+outgoing strategy is `UseOnBehalfOf`. Resource caching and external proxy tools
+are disabled to make the two-user test easier to reason about.
+
+### Partial failure and reruns
+
+State is saved atomically after significant steps. A failed operation exits
+nonzero with its error; it is not treated as a successful deployment.
+
+- Graph app/service-principal propagation may require waiting and rerunning
+  `identity`; no broad retry hides consent/policy errors.
+- App creation includes an ownership tag in the initial request. Reruns can
+  discover a tagged app if the response was lost before local state was saved.
+- State under `.demo/<name>/state.json` must stay with this deployment. Back it
+  up securely; do not commit it. Changing subscription or tenant is rejected.
+- Existing app names without the expected ownership tag are never adopted.
+- If an Azure stack deployment fails before outputs are captured, inspect
+  `az stack sub show --name <name>` and its deployment error. The stack is still
+  the owner of its managed resources; use the teardown process rather than
+  deleting random resources.
+
+```sh
+npm run demo -- identity --name copilotmcp
+```
+
+Do not blindly rerun `deploy` after editing Bicep: `deleteAll` can delete resources
+removed from the template during an update. Review the template and current
+stack resource list first.
+
+## 3. Grant reviewed delegated consent
+
+Review the server app's delegated API permissions in Entra:
+
+- Azure Resource Manager `user_impersonation` for account discovery.
+- Azure Storage `user_impersonation` for container reads.
+- The client app's delegated MCP scope.
+
+The exact app IDs and scope IDs match the official OBO template. Despite the
+name `Mcp.Tools.ReadWrite`, the server exposes only read-only Storage tools;
+Azure RBAC still controls access. Preauthorization does not grant users resource
+permissions or eliminate the need for downstream consent.
+
+An authorized administrator can run:
+
+```sh
+npm run demo -- consent --name copilotmcp
+```
+
+Alternatively grant consent in Entra admin center for the two app IDs in local
+state. Stop on Conditional Access or consent-policy errors; do not switch to
+app-only auth.
+
+## 4. Deploy the workload and get a trusted certificate
+
+Install the prerequisites and deploy with ACME staging first:
+
+```sh
+npm run demo -- workload --name copilotmcp
+```
+
+This fetches admin credentials into `.demo/<name>/kubeconfig`, installs pinned
+Traefik and cert-manager Helm releases, applies the workload/network policy,
+and waits for the pod and staging certificate.
+
+The public hostname comes from the Azure public IP; no domain purchase,
+custom DNS records, or DNS zone is needed. A Standard static IP belongs to the
+stack, not a Kubernetes-created public IP. Certificate issuance uses HTTP-01.
+Port 80 has no MCP application route; only ACME challenge routing is needed.
+
+After staging succeeds, request a production-trusted certificate:
+
+```sh
+npm run demo -- workload --name copilotmcp --production
+npm run demo -- verify --name copilotmcp
+```
+
+`verify` checks trusted HTTPS, rejection of missing/malformed credentials, and
+external OAuth protected-resource metadata. It does **not** prove OBO.
+
+Do not call Copilot Studio with an untrusted staging certificate. Do not disable
+TLS verification. Repeated rebuilds can hit CA rate limits, and Azure-provided
+hostnames are not guaranteed reusable after full deletion.
+
+### Proxy/network assumptions
+
+Traefik terminates TLS and does not trust forwarded headers supplied by arbitrary
+internet clients. It generates forwarding headers for MCP. The MCP server's
+forwarded-header and HTTPS-redirection settings are enabled/disabled respectively
+for this TLS-terminating design, following the official server's configuration
+switches.
+
+An ingress NetworkPolicy allows MCP port 8080 only from the dedicated ingress
+namespace. Backend HTTP crosses the cluster network; it is not end-to-end TLS.
+Egress allows cluster DNS and public HTTPS for Entra/ARM/Storage, while blocking
+private ranges and link-local IMDS. This is intentionally not an FQDN allowlist.
+Node image pulls/monitoring have separate infrastructure networking.
+
+Do not place other workloads in the ingress namespace. Pod logs go to the
+configured Log Analytics workspace; MCP telemetry export and ingress access
+logging are disabled. Keep log level at Warning; never enable request-body,
+authorization-header, or token logging during the demo.
+
+## 5. Set up the Copilot Studio custom connector
+
+Power Platform is the Microsoft SaaS environment that holds the agent,
+connector, and user connections. It is separate from the Azure subscription.
+Select an existing environment in Power Apps/Copilot Studio; there is no
+additional Power Platform container to deploy on AKS.
+
+1. In Power Apps, create a custom connector by importing
+   `.demo/<name>/connector.yaml`.
+2. Review General: scheme HTTPS, host is the generated FQDN (no `https://`
+   prefix in the Host field), base path `/`.
+3. Confirm the POST `/` operation carries
+   `x-ms-agentic-protocol: mcp-streamable-1.0`.
+4. Set Security using `.demo/<name>/connector-settings.json`:
+
+   | Field | Value |
+   | --- | --- |
+   | Authentication | OAuth 2.0 |
+   | Identity provider | Azure Active Directory |
+   | Client ID | Connector **client** app ID |
+   | Tenant | Deployment tenant ID |
+   | Resource URL | MCP **server** app ID |
+   | Scope | `<server-app-id>/.default` |
+   | Enable on-behalf-of login | `true` |
+   | Credential / secret option | **Use managed identity** |
+
+5. Save/create the connector. Copy its generated Web redirect URI and the
+   managed-identity federation issuer, subject, and audience exactly.
+6. Add them to the client app:
+
+   ```sh
+   npm run demo -- connector --name copilotmcp \
+     --redirect-uri "<generated-https-callback>" \
+     --issuer "<generated-https-issuer>" \
+     --subject "<generated-subject>" \
+     --audience "<generated-audience>"
+   ```
+
+7. Save/retest the connector and create a connection as the intended user.
+
+If **Use managed identity** is unavailable, stop and discuss a connector client
+secret. A short-lived connector secret would authenticate the connector app,
+not the user, and would not by itself change the server's OBO flow. No secret
+fallback is included or preapproved here.
+
+Create the agent in Copilot Studio, select **Tools -> Add a tool**, and add this
+connector. Confirm tool discovery. Configure end-user credentials, not a shared
+maker connection. Agent sign-in and connector authorization are separate layers;
+confirm the test-chat authentication options available in your environment.
+
+Suggested agent instructions:
+
+> Use the Azure MCP connector for read-only Storage questions. Use the user's
+> explicitly supplied subscription, resource group, and account. Do not assume
+> access to other scopes, invent tool results, or conceal authorization failures.
+> Explain denied access accurately. Do not suggest shared keys or elevated roles
+> to bypass a denial.
+
+No Power Platform solution export is fabricated by the repository. Export a
+real solution/agent after configuring it, if desired; review it for credentials
+or user-specific connections before committing any sanitized artifact.
+
+## 6. Prove OBO and permission isolation
+
+Use the outputs from `.demo/<name>/state.json`. Open separate browser profiles
+for two existing users, with independent Power Platform connections and chat
+sessions. Do not merely switch the displayed chat identity while retaining the
+maker's connector connection.
+
+First verify effective access directly for each user. The following commands
+are **not** part of local implementation validation:
+
+```sh
+az login --tenant "<tenant-id>"
+az account set --subscription "<subscription-id>"
+az storage container show --auth-mode login \
+  --account-name "<allowed-account>" --name demo
+az storage container show --auth-mode login \
+  --account-name "<other-users-account>" --name demo
+```
+
+Wait for new role assignments to propagate. The permitted read must succeed;
+the cross-scope exact read must fail with an actual authorization denial.
+Check inherited roles and group memberships if both succeed. Do not remove
+existing roles; select another existing user instead. If no such pair exists,
+report isolation as unverified, not passed.
+
+In Copilot Studio test chat, explicitly ask:
+
+1. "Use `storage_account_get` to discover storage accounts in subscription
+   `<subscription-id>`, resource group `<my-demo-group>`."
+2. "Use `storage_blob_container_get` for account `<my-demo-account>`,
+   container `demo`."
+3. Repeat the exact container read against the other account.
+4. Repeat all steps in the other user's independent session.
+
+`storage_account_get` uses Azure Resource Graph, which can return a filtered or
+empty result and may lag newly created accounts. Do **not** use that alone as
+the denied-access proof. The exact `storage_blob_container_get` data-plane read
+is the denial test. The Blob Data Reader assignments in the fixtures support it.
+
+Capture a redacted results table with user label, tool, requested scope,
+success/actual error, timestamp, and available correlation/request IDs. Confirm
+the actual tool invocation and downstream response, not just the agent's text.
+Use Entra non-interactive sign-in logs for the server app's downstream ARM or
+Storage token exchange and available Azure diagnostic evidence to confirm user
+identity. Never copy raw access tokens into logs, files, shell history, or chat.
+
+Also run the missing-token check, restart the pod, reauthenticate connections,
+and repeat user switching. Wrong-tenant/audience checks require deliberately
+acquired test tokens from an approved client; do not paste them into shell
+arguments. Those tests are manual and not automatically passed by `verify`.
+
+## Troubleshooting
+
+Use the deployment-specific kubeconfig, never the default context:
+
+```sh
+kubectl --kubeconfig .demo/copilotmcp/kubeconfig -n azure-mcp get pods
+kubectl --kubeconfig .demo/copilotmcp/kubeconfig -n azure-mcp describe deployment azure-mcp
+kubectl --kubeconfig .demo/copilotmcp/kubeconfig -n azure-mcp logs deployment/azure-mcp
+kubectl --kubeconfig .demo/copilotmcp/kubeconfig -n azure-mcp get certificate,certificaterequest,order,challenge
+```
+
+- **Pod fails:** inspect startup logs and events; confirm projected token mount,
+  SA client ID, pod label, file permissions, and pinned image compatibility.
+- **AADSTS/consent error:** verify issuer (including trailing slash), subject,
+  audience, client/server app IDs, downstream permissions, and admin consent.
+- **HTTPS metadata says HTTP:** inspect trusted ingress forwarding and compare
+  the returned resource URL with the actual public endpoint.
+- **Certificate pending:** inspect HTTP-01 challenge routing, public DNS,
+  port 80 reachability, and CA rate limits. Do not use TLS bypasses.
+- **Tool missing:** verify the pinned release, storage namespace/read-only flags,
+  and connector tool discovery.
+- **403:** distinguish consent/token exchange from ARM/Storage RBAC denial;
+  inspect effective user access rather than adding roles to the pod identity.
+- **401 after redeploy:** refresh generated connector settings, callback,
+  federation, and user connections for the new app IDs/issuer/endpoint.
+
+## 7. Destroy and recreate
+
+Review the exact subscription and stack's managed resources first:
+
+```sh
+az stack sub show --name copilotmcp --subscription "<subscription-id>"
+npm run demo -- destroy --name copilotmcp \
+  --subscription "<subscription-id>" --confirm copilotmcp
+```
+
+`--confirm` is deliberate deletion approval for that exact name. The command
+checks stack ownership, deletes the stack with `deleteAll`, verifies dedicated
+groups are gone, and removes tagged client/server apps and their service
+principals. All groups are disposable: deleting a managed group also deletes
+objects someone manually added inside it.
+
+AKS normally removes its generated node resource group on deletion. Stack
+ownership does not track those implicit resources individually. If deletion
+fails or a group remains, the command stops; investigate resource locks,
+out-of-sync state, and residual disks/IPs. Never automatically bypass stack
+out-of-sync checks or delete unrelated groups. Do not use `detachAll` for a
+normal cleanup, since it leaves resources running.
+
+Separately remove the Copilot Studio agent, custom connector, and every user's
+connection in the Power Platform environment. These are not stack-managed.
+App deletion removes its federation/credentials; check consent grants if cleanup
+was interrupted. Check Azure for residual billable resources and Power Platform
+for retained capacity usage. The script does not claim that billing has stopped.
+
+Local generated files and kubeconfig remain ignored for audit; securely remove
+the specific `.demo/<name>` directory when no longer needed. Full redeployment
+creates/reconciles new apps and needs refreshed consent, connector settings,
+federation, user connections, and certificates. Re-run the same acceptance tests
+after the full destroy/recreate cycle.

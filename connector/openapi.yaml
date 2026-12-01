@@ -1,0 +1,29 @@
+swagger: "2.0"
+info:
+  title: Azure MCP Storage OBO
+  description: Read-only Azure Storage tools with per-user Entra delegated access.
+  version: "1.0"
+host: "${FQDN}"
+basePath: /
+schemes: [https]
+consumes: [application/json]
+produces: [application/json, text/event-stream]
+paths:
+  /:
+    post:
+      operationId: McpToolExecute
+      summary: Azure Storage MCP
+      x-ms-agentic-protocol: mcp-streamable-1.0
+      responses:
+        "200":
+          description: MCP response
+securityDefinitions:
+  entra:
+    type: oauth2
+    flow: accessCode
+    authorizationUrl: "https://login.microsoftonline.com/${TENANT_ID}/oauth2/v2.0/authorize"
+    tokenUrl: "https://login.microsoftonline.com/${TENANT_ID}/oauth2/v2.0/token"
+    scopes:
+      "${SERVER_CLIENT_ID}/.default": Access Azure MCP as the signed-in user
+security:
+  - entra: ["${SERVER_CLIENT_ID}/.default"]
