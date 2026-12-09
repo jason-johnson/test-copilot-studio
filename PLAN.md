@@ -16,7 +16,98 @@ as work proceeds; never mark cloud acceptance tests complete based on local chec
 The demo is an on-demand sandbox, not an event with a fixed date: deploy it,
 test it, remove it when finished, and recreate it later from the same repository.
 
-## Implementation status (2026-12-01)
+## Cross-tenant feasibility gate (2026-12-09)
+
+The user now has an existing Dataverse environment in a different Entra tenant
+but cannot obtain an Azure subscription there. Keep AKS and all billable Azure
+resources in the original subscription. The existing Power Platform environment
+must be treated as externally managed: no adoption as a script-owned Sandbox,
+no implicit environment creation, and no whole-environment teardown.
+
+The user explicitly selected **retain seamless connector SSO and investigate
+feasibility first**, with **local implementation/validation only**. Do not silently
+substitute interactive connector login, shared maker credentials, app-only data
+access, or a relaxed token issuer. No cross-tenant implementation is complete.
+The existing commands below remain the previously tested single-tenant path,
+not a validated deployment recipe for this new arrangement.
+
+### Verified constraints
+
+- [Copilot Studio multitenant mode](https://learn.microsoft.com/en-us/microsoft-copilot-studio/multi-tenant-overview)
+  explicitly excludes MCP tools, custom connectors, and delegated end-user
+  authentication in the current preview. Enabling it is not the solution.
+  Agent-channel SSO and connector/downstream authentication are separate layers.
+- [OBO with guest users](https://learn.microsoft.com/en-us/entra/msal/dotnet/acquiring-tokens/web-apps-apis/on-behalf-of-flow#important-note-on-on-behalf-of-obo-flow-with-guest-users)
+  must use the tenant represented by the incoming token's `tid`. A guest
+  invitation, `common` authority, multitenant app setting, or federated workload
+  credential alone does not turn a token from one tenant into the other tenant's
+  guest-user token. Resource-tenant login is a different authentication step.
+- [Custom connector SSO](https://learn.microsoft.com/en-us/microsoft-copilot-studio/advanced-custom-connector-on-behalf-of)
+  requires connector-app API scope/preauthorization for Azure API Connections
+  in addition to the server's OBO configuration. The existing connector-client
+  app setup does not implement that complete SSO contract. Do not claim that
+  `Enable on-behalf-of login = true` alone proves seamless SSO.
+- [Power Platform tenant isolation](https://learn.microsoft.com/en-us/power-platform/admin/cross-tenant-restrictions)
+  and DLP may block even properly authenticated cross-tenant connections.
+  Any exception must be narrowly approved, not a global policy disablement.
+
+### Candidate designs requiring a scope decision
+
+1. **Management-plane-only demo using Azure Lighthouse.**
+   Keep users, agent, connector client app, and MCP server app in the Power
+   Platform tenant; host the pod in the original subscription. An Azure
+   subscription is not needed merely to register Entra apps in the Power
+   Platform tenant, but app-registration/federation/consent permissions are
+   still required there. Federate the AKS service-account assertion to that
+   server app. Delegate only dedicated demo resource groups in the original
+   subscription to selected Power Platform-tenant users/security groups using
+   Lighthouse Reader authorizations. The workload application gets no demo-data
+   role. This keeps the user-token/OBO authority in one tenant while ARM honors
+   explicit cross-tenant delegated access.
+
+   [Lighthouse architecture](https://learn.microsoft.com/en-us/azure/lighthouse/concepts/architecture)
+   supports this ARM access model without a subscription in the managing tenant.
+   However, [roles containing DataActions are unsupported](https://learn.microsoft.com/en-us/azure/lighthouse/concepts/tenants-users-roles#role-support-for-azure-lighthouse).
+   The pinned MCP
+   [Storage service](https://github.com/microsoft/mcp/blob/Azure.Mcp.Server-4.0.0-beta.11/tools/Azure.Mcp.Tools.Storage/src/Services/StorageService.cs)
+   uses `BlobServiceClient` and `BlobContainerClient.GetPropertiesAsync` for
+   container reads: these are data-plane calls, not ARM metadata reads.
+   Therefore Lighthouse is not a drop-in replacement for the existing Storage
+   Blob Data Reader/container-denial scenario. It requires explicitly limiting
+   tools/fixtures/tests to management-plane behavior and proving the complete
+   Copilot Studio SSO -> MCP OBO -> delegated ARM chain in the tenant. No complete
+   end-to-end integration has been validated.
+
+2. **Preserve full Storage behavior with explicit Azure-tenant user connections.**
+   Keep both application registrations and server OBO authority in the original
+   tenant and sign each connector user into that tenant (using a redeemed guest
+   identity if needed). This is a separate connection-sign-in model, not an
+   established seamless cross-tenant SSO solution. The user has not selected it.
+   Managed-identity federation and tenant policy still need validation.
+
+No evidence establishes the complete current blob-data demo with seamless
+cross-tenant connector SSO. Do not rebuild paid AKS resources solely to test an
+unresolved identity assumption.
+
+### Next work, after the design decision
+
+- [x] Research documented SSO, multitenant-mode, OBO, and Lighthouse boundaries.
+- [ ] Agree whether a Lighthouse management-plane-only demo is acceptable, or
+  whether explicit per-user resource-tenant sign-in can replace seamless SSO.
+- [ ] Confirm Entra app-registration/consent permissions in the chosen identity
+  tenant and selected demo users' object IDs there; do not infer them from email.
+- [ ] Separate Azure subscription/tenant, authentication tenant, and Power
+  Platform tenant/profile in state and commands; reject implicit target changes.
+- [ ] Validate access to the exact existing Dataverse environment using maker
+  permissions, with no tenant-admin enumeration requirement.
+- [ ] Add external-environment binding and safe artifact lifecycle; whole
+  environment deletion must be impossible for externally managed environments.
+- [ ] Implement the chosen identity/authorization design, focused regression
+  tests, and an updated deploy/consent/test/cleanup runbook.
+- [ ] User-run: verify SSO, token issuer/audience, successful and denied calls,
+  user isolation, and destroy/redeploy before declaring the demo ready.
+
+## Previous single-tenant implementation status (2026-12-01)
 
 Implementation is **locally validated and ready for user-run deployment**.
 Azure/GitHub authentication, 37 focused tests, Bicep compilation/lint, OpenAPI,

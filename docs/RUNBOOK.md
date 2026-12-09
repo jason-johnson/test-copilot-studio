@@ -2,6 +2,16 @@
 
 ## Status and boundaries
 
+**Cross-tenant setup is not yet implemented.** The new Power Platform environment
+is in a different Entra tenant from the Azure subscription. The user requires
+seamless connector SSO; do not treat the commands below as a validated recipe for
+that arrangement or run `platform-up` to adopt the existing environment.
+See the [cross-tenant feasibility gate](../PLAN.md#cross-tenant-feasibility-gate-2026-12-09).
+Copilot Studio multitenant preview does not support MCP/custom-connector delegated
+authentication. Azure Lighthouse is a possible management-plane-only design,
+not a solution for the current Storage data-plane tests. A design/scope decision
+is required before implementation and user-run redeployment.
+
 Implementation is **locally validated and ready for user-run deployment**.
 See [local validation](VALIDATION.md) for evidence and unrun cloud gates.
 No resources were deployed by the assistant during implementation. The user has
